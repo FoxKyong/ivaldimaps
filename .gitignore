@@ -1,0 +1,8 @@
+# downloads and results
+/data/
+/dist/
+/ivaldi
+/ivaldi.exe
+/ivaldimaps
+/ivaldimaps.exe
+*.pmtiles

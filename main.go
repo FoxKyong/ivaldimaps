@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// ivaldi makes offline maps for small devices: one PMTiles file with a base map, contour lines and hiking routes.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/paulmach/orb"
+	"golang.org/x/sync/errgroup"
+)
+
+const version = "1.0.0"
+
+//go:embed LICENSE
+var licence string
+
+//go:embed THIRD_PARTY_LICENSES.txt
+var libraryLicences string
+
+var start = time.Now()
+
+func say(format string, a ...any) {
+	fmt.Printf("[%6.1f s] %s\n", time.Since(start).Seconds(), fmt.Sprintf(format, a...))
+}
+
+func size(n int64) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprintf("%d B", n)
+	case n < 1000000:
+		return fmt.Sprintf("%.1f kB", float64(n)/1e3)
+	case n < 1000000000:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%.2f GB", float64(n)/1e9)
+}
+
+const usage = `ivaldi makes offline maps for small devices: one PMTiles file with a base map,
+contour lines and hiking routes.
+
+  ivaldi regions TEXT              names for --region, e.g. ivaldi regions czech
+  ivaldi build [options]           make a map
+  ivaldi version
+  ivaldi licences                  licence of the program and of its libraries
+
+Options of build:
+  --region NAME                    a region, see 'ivaldi regions'
+  --bbox WEST,SOUTH,EAST,NORTH     or a rectangle in degrees
+  --area-file FILE                 or a GeoJSON file with a polygon
+  -o FILE.pmtiles                  the file to write
+  --maxzoom N                      most detailed zoom, 8 to 15 (default 15)
+  --layers base,contours,hiking    parts to include (default all)
+  --contour-step METRES            5, 10, 20, 25 or 50 (default 10)
+  --name TEXT                      name stored in the map (default: the file name)
+  --jobs N                         processor cores to use (default all)
+  --refresh                        load OpenStreetMap data again even if they are in the cache
+  --force                          replace an existing file
+
+Downloads are kept in the cache folder: `
+
+type options struct {
+	region, bbox, file, out, layers, name string
+	maxzoom, step, jobs                   int
+	refresh, force                        bool
+	base, contours, hiking                bool
+}
+
+func parse(args []string) (o options, err error) {
+	f := flag.NewFlagSet("build", flag.ContinueOnError)
+	f.SetOutput(discard{})
+	f.StringVar(&o.region, "region", "", "")
+	f.StringVar(&o.bbox, "bbox", "", "")
+	f.StringVar(&o.file, "area-file", "", "")
+	f.StringVar(&o.out, "o", "", "")
+	f.StringVar(&o.out, "output", "", "")
+	f.StringVar(&o.layers, "layers", "base,contours,hiking", "")
+	f.StringVar(&o.name, "name", "", "")
+	f.IntVar(&o.maxzoom, "maxzoom", 15, "")
+	f.IntVar(&o.step, "contour-step", 10, "")
+	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
+	f.BoolVar(&o.refresh, "refresh", false, "")
+	f.BoolVar(&o.force, "force", false, "")
+	if err = f.Parse(args); err != nil {
+		return
+	}
+	if f.NArg() > 0 {
+		return o, fmt.Errorf("unexpected '%s'", f.Arg(0))
+	}
+	given := 0
+	for _, s := range []string{o.region, o.bbox, o.file} {
+		if s != "" {
+			given++
+		}
+	}
+	switch {
+	case given != 1:
+		return o, errors.New("give exactly one of --region, --bbox and --area-file")
+	case o.out == "":
+		return o, errors.New("-o is missing: the file to write")
+	case o.maxzoom < 8 || o.maxzoom > 15:
+		return o, errors.New("--maxzoom must be 8 to 15")
+	case !slices.Contains([]int{5, 10, 20, 25, 50}, o.step):
+		return o, errors.New("--contour-step must be 5, 10, 20, 25 or 50")
+	case o.jobs < 1:
+		return o, errors.New("--jobs must be at least 1")
+	}
+	for l := range strings.SplitSeq(o.layers, ",") {
+		switch strings.TrimSpace(l) {
+		case "base":
+			o.base = true
+		case "contours":
+			o.contours = true
+		case "hiking":
+			o.hiking = true
+		default:
+			return o, errors.New("--layers accepts only base, contours and hiking")
+		}
+	}
+	if o.name == "" {
+		o.name = strings.TrimSuffix(filepath.Base(o.out), filepath.Ext(o.out))
+	}
+	return o, nil
+}
+
+type discard struct{}
+
+func (discard) Write(b []byte) (int, error) { return len(b), nil }
+
+func build(ctx context.Context, o options, cache string) error {
+	if _, err := os.Stat(o.out); err == nil && !o.force {
+		return fmt.Errorf("%s exists; use --force to replace it", o.out)
+	}
+	if err := os.MkdirAll(filepath.Dir(o.out), 0o755); err != nil {
+		return err
+	}
+	if o.contours && o.maxzoom < 11 {
+		o.contours = false
+		say("contours are left out: they start at zoom 11")
+	}
+	var area orb.MultiPolygon
+	var list, sources regions
+	var err error
+	if o.region != "" || o.hiking {
+		if list, err = loadRegions(ctx, cache); err != nil {
+			return err
+		}
+	}
+	switch {
+	case o.region != "":
+		r, err := list.find(o.region)
+		if err != nil {
+			return err
+		}
+		area, sources = r.shape, regions{r}
+	case o.bbox != "":
+		area, err = parseBbox(o.bbox)
+	default:
+		area, err = areaFile(o.file)
+	}
+	if err != nil {
+		return err
+	}
+	if o.hiking && sources == nil {
+		sources = list.covering(area)
+	}
+	want, err := coverOf(area, o.maxzoom)
+	if err != nil {
+		return err
+	}
+	// a run that was killed could not clean up
+	old, _ := filepath.Glob(filepath.Join(cache, "work-*"))
+	for _, d := range old {
+		if st, err := os.Stat(d); err == nil && time.Since(st.ModTime()) > 48*time.Hour {
+			os.RemoveAll(d)
+		}
+	}
+	work, err := os.MkdirTemp(cache, "work-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	var base, lines, trails *store
+	var stores []*store
+	defer func() { // before the work folder is removed
+		for _, s := range stores {
+			s.f.Close()
+		}
+	}()
+	open := func(name string) *store {
+		s, e := newStore(filepath.Join(work, name))
+		if e != nil {
+			err = e
+		}
+		stores = append(stores, s)
+		return s
+	}
+	baseData, terrainData, lineData, trailData := open("base"), open("terrain"), open("contours"), open("hiking")
+	if err != nil {
+		return err
+	}
+	var meta map[string]any
+	g, gctx := errgroup.WithContext(ctx)
+	if o.base {
+		g.Go(func() error {
+			key, err := newestBase(gctx)
+			if err != nil {
+				return err
+			}
+			h, m, err := fetch(gctx, "base", baseURL+"/"+key, want.ids(0, o.maxzoom), baseData)
+			if err != nil {
+				return fmt.Errorf("base map: %w", err)
+			}
+			if h.TileComp != compressGzip || h.TileType != typeMvt {
+				return errors.New("the base map has an unexpected format")
+			}
+			say("base: %s from %s", size(baseData.end), key)
+			base, meta = baseData, m
+			return nil
+		})
+	}
+	if o.contours {
+		g.Go(func() error {
+			h, _, err := fetch(gctx, "terrain", terrainURL+"/planet.pmtiles", want.ids(demZoom, demZoom), terrainData)
+			if err != nil {
+				return fmt.Errorf("terrain: %w", err)
+			}
+			if h.TileType != typeWebp {
+				return errors.New("the terrain has an unexpected format")
+			}
+			say("contours: %s of terrain loaded", size(terrainData.end))
+			count, err := makeContours(gctx, terrainData, o.step, o.maxzoom, o.jobs, want, lineData)
+			if err != nil {
+				return err
+			}
+			say("contours: %d lines in %d tiles", count, len(lineData.at))
+			lines = lineData
+			return nil
+		})
+	}
+	if o.hiking {
+		g.Go(func() error {
+			if len(sources) == 0 {
+				say("hiking: no OpenStreetMap extract for this area")
+				return nil
+			}
+			var files, names []string
+			for _, r := range sources {
+				names = append(names, r.id)
+			}
+			say("hiking: data of %s", strings.Join(names, ", "))
+			for _, r := range sources {
+				f, err := osmExtract(gctx, cache, r, o.refresh)
+				if err != nil {
+					return err
+				}
+				files = append(files, f)
+			}
+			routes, ways, err := makeHiking(gctx, files, o.maxzoom, o.jobs, want, trailData)
+			if err != nil {
+				return err
+			}
+			say("hiking: %d routes on %d ways in the source data, %d tiles", routes, ways, len(trailData.at))
+			trails = trailData
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	say("joining the layers")
+	var extra []*store
+	for _, s := range []*store{lines, trails} {
+		if s != nil && len(s.at) > 0 {
+			extra = append(extra, s)
+		}
+	}
+	has := func(s *store) bool { return s != nil && len(s.at) > 0 }
+	res, err := writeMap(ctx, o.out, base, extra, describe(meta, o.name, has(lines), has(trails), 11, hikingMin, o.maxzoom), area, o.jobs)
+	if err != nil {
+		return err
+	}
+	say("done: %s, %s, %d tiles, largest %s", o.out, size(res.size), res.tiles, size(int64(res.largest)))
+	return nil
+}
+
+func run(args []string) error {
+	cache := os.Getenv("IVALDI_CACHE")
+	if cache == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		cache = filepath.Join(dir, "ivaldimaps")
+	}
+	cmd := ""
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	switch cmd {
+	case "", "help", "-h", "--help":
+		fmt.Print(usage, cache, "\n")
+		return nil
+	case "version", "--version":
+		fmt.Println("ivaldi", version, "(ivaldimaps)")
+		return nil
+	case "licences", "licenses":
+		fmt.Print("ivaldimaps, copyright (c) 2026 Radim Vančo, https://github.com/FoxKyong/ivaldimaps\n\n", licence, "\n\n", libraryLicences)
+		return nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	switch cmd {
+	case "regions":
+		if len(args) != 2 {
+			return errors.New("usage: ivaldi regions TEXT")
+		}
+		if err := os.MkdirAll(cache, 0o755); err != nil {
+			return err
+		}
+		list, err := loadRegions(ctx, cache)
+		if err != nil {
+			return err
+		}
+		found := list.search(args[1])
+		if len(found) == 0 {
+			return fmt.Errorf("no region matches '%s'", args[1])
+		}
+		for _, r := range found {
+			fmt.Printf("%-32s %s", r.id, r.name)
+			if r.parent != "" {
+				fmt.Printf("  (%s)", r.parent)
+			}
+			fmt.Println()
+		}
+		return nil
+	case "build":
+		o, err := parse(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Print(usage, cache, "\n")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(cache, 0o755); err != nil {
+			return err
+		}
+		err = build(ctx, o, cache)
+		if ctx.Err() != nil {
+			return errors.New("interrupted")
+		}
+		return err
+	}
+	return fmt.Errorf("unknown command '%s'; see ivaldi help", cmd)
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
