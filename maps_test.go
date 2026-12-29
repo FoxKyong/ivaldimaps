@@ -243,7 +243,7 @@ func sampleMap(t *testing.T, path string, zoom int) (cover, *store) {
 			t.Fatal(err)
 		}
 	}
-	res, err := writeMap(context.Background(), path, nil, []*store{s}, describe(nil, "test", false, true, 11, 8, zoom), area, 3)
+	res, err := writeMap(context.Background(), path, nil, []*store{s}, describe(nil, "test", false, true, 11, 8, zoom), area, 3, nil)
 	if err != nil || res.tiles != len(want) {
 		t.Fatal(res, err)
 	}
@@ -400,5 +400,48 @@ func TestOptions(t *testing.T) {
 		if _, err := parse(strings.Fields(a)); err == nil {
 			t.Errorf("%q accepted", a)
 		}
+	}
+}
+
+func TestRegionTree(t *testing.T) {
+	r := regions{{id: "czechia", parent: "europe"}, {id: "europe"}, {id: "lost", parent: "gone"}, {id: "praha", parent: "czechia"}}
+	var got []string
+	r.tree(func(depth int, i region) { got = append(got, strings.Repeat(">", depth)+i.id) })
+	if s := strings.Join(got, " "); s != "europe >czechia >>praha lost" {
+		t.Error(s)
+	}
+}
+
+func TestExamples(t *testing.T) {
+	n := 0
+	for ln := range strings.SplitSeq(examples+buildExample, "\n") {
+		_, cmd, ok := strings.Cut(ln, "ivaldi ")
+		if !ok || cmd == "help" {
+			continue
+		}
+		if a, b, ok := strings.Cut(cmd, `"`); ok { // a quoted name is one argument
+			name, rest, _ := strings.Cut(b, `"`)
+			cmd = a + strings.ReplaceAll(name, " ", "_") + rest
+		}
+		f := strings.Fields(cmd)
+		var err error
+		switch f[0] {
+		case "build":
+			_, err = parse(f[1:])
+		case "garmin":
+			_, err = parseGarmin(f[1:])
+		case "view":
+			_, err = parseView(f[1:])
+		case "regions":
+		default:
+			t.Errorf("unknown command in %q", ln)
+		}
+		if err != nil {
+			t.Errorf("%q: %v", ln, err)
+		}
+		n++
+	}
+	if n != 10 {
+		t.Errorf("%d examples", n)
 	}
 }

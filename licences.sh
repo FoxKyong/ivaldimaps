@@ -32,5 +32,11 @@ modules=$(echo "$modules" | sed '/^$/d' | sort -u)
 		done
 		[ $n = 1 ] || { echo "no licence file: $path" >&2; exit 1; }
 	done
+	echo
+	echo "==== MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js ===="
+	echo
+	cat web/maplibre/LICENSE.txt
+	echo
+	cat web/maplibre/LIBRARIES.txt
 } > THIRD_PARTY_LICENSES.tmp
 mv THIRD_PARTY_LICENSES.tmp THIRD_PARTY_LICENSES.txt

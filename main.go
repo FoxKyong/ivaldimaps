@@ -22,7 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 //go:embed LICENSE
 var licence string
@@ -51,8 +51,10 @@ func size(n int64) string {
 const usage = `ivaldi makes offline maps for small devices: one file with a base map, contour lines
 and hiking routes, as PMTiles or for Garmin devices.
 
-  ivaldi regions TEXT              names for --region, e.g. ivaldi regions czech
+  ivaldi regions                   all names for --region
+  ivaldi regions TEXT              only those that match, e.g. ivaldi regions czech
   ivaldi build [options]           make a map
+  ivaldi view MAP.pmtiles          look at a map in the browser
   ivaldi garmin MAP.pmtiles [options]   convert such a map for Garmin devices
   ivaldi version
   ivaldi licences                  licence of the program and of its libraries
@@ -64,6 +66,8 @@ Options of build:
   -o FILE.pmtiles                  the file to write; with the ending .img a map for Garmin devices
   --maxzoom N                      most detailed zoom, 8 to 15 (default 15)
   --layers base,contours,hiking    parts to include (default all)
+  --without LIST                   what to leave out, see below
+  --thin-paths on|off              fewer paths in the overviews (default on for Garmin devices, otherwise off)
   --contour-step METRES            5, 10, 20, 25 or 50 (default 10)
   --name TEXT                      name stored in the map (default: the file name)
   --style NAME                     look of a map for Garmin devices, see below
@@ -78,13 +82,60 @@ Options of garmin:
   --name TEXT                      name of the map on the device (default: the file name)
   --code-page N                    letters of the names: 1250 Central European, 1251 Cyrillic, 1252 Western
                                    European, 1253 Greek, 1254 Turkish, 1257 Baltic (default: the best one)
-  --jobs N, --force                as above
+  --without, --thin-paths, --jobs, --force   as above
+
+Options of view:
+  --port N                         port on this computer (default: any free one)
+  --no-browser                     only print the address
+
+Parts for --without, e.g. --without buildings,service:
+  buildings                        buildings and house numbers
+  addresses                        only the house numbers
+  service                          service roads: drives, ways on parking places
+  tracks                           field and forest roads
+  paths                            paths, footways, cycleways and stairs
+  pois                             symbols of shops, stops and others; summits stay
 
 Downloads are kept in the cache folder: `
 
+const examples = `
+Examples:
+  Find the name of a region:
+    ivaldi regions czech
+
+  Make a map of a region:
+    ivaldi build --region liberecky -o liberecky.pmtiles
+
+  Look at it:
+    ivaldi view liberecky.pmtiles
+
+  Make a map of a rectangle (west, south, east, north):
+    ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles
+
+  Make a smaller map, with less detail and without hiking routes:
+    ivaldi build --region liberecky --maxzoom 14 --layers base,contours -o small.pmtiles
+
+  Make a map without buildings and service roads:
+    ivaldi build --region liberecky --without buildings,service -o light.pmtiles
+
+  Make a map for a Garmin device:
+    ivaldi build --region liberecky -o liberecky.img
+
+  Make one with stronger roads, e.g. for a watch, under its own name:
+    ivaldi build --region liberecky --style contrast --name "Liberec watch" -o watch.img
+
+  Convert a finished map for a Garmin device:
+    ivaldi garmin liberecky.pmtiles
+`
+
+const buildExample = "\nexample: ivaldi build --region liberecky -o liberecky.pmtiles\nmore: ivaldi help"
+
+func help(cache string) { fmt.Print(usage, cache, "\n", examples) }
+
 type options struct {
 	region, bbox, file, out, layers, name string
-	style                                 string
+	style, without, thin                  string
+	want                                  content
 	maxzoom, step, jobs                   int
 	refresh, force                        bool
 	base, contours, hiking                bool
@@ -102,6 +153,8 @@ func parse(args []string) (o options, err error) {
 	f.StringVar(&o.layers, "layers", "base,contours,hiking", "")
 	f.StringVar(&o.name, "name", "", "")
 	f.StringVar(&o.style, "style", "", "")
+	f.StringVar(&o.without, "without", "", "")
+	f.StringVar(&o.thin, "thin-paths", "", "")
 	f.IntVar(&o.maxzoom, "maxzoom", 15, "")
 	f.IntVar(&o.step, "contour-step", 10, "")
 	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
@@ -121,9 +174,9 @@ func parse(args []string) (o options, err error) {
 	}
 	switch {
 	case given != 1:
-		return o, errors.New("give exactly one of --region, --bbox and --area-file")
+		return o, errors.New("give exactly one of --region, --bbox and --area-file" + buildExample)
 	case o.out == "":
-		return o, errors.New("-o is missing: the file to write")
+		return o, errors.New("-o is missing: the file to write" + buildExample)
 	case o.maxzoom < 8 || o.maxzoom > 15:
 		return o, errors.New("--maxzoom must be 8 to 15")
 	case !slices.Contains([]int{5, 10, 20, 25, 50}, o.step):
@@ -158,6 +211,10 @@ func parse(args []string) (o options, err error) {
 			return o, err
 		}
 	}
+	// a map for Garmin is thinned out when it is converted; programs that show PMTiles can choose what they draw
+	if o.want, err = parseContent(o.without, o.thin, o.garmin); err != nil {
+		return o, err
+	}
 	if o.name == "" {
 		o.name = strings.TrimSuffix(filepath.Base(o.out), filepath.Ext(o.out))
 	}
@@ -171,6 +228,9 @@ func parseGarmin(args []string) (o garminOptions, err error) {
 	f.StringVar(&o.out, "output", "", "")
 	f.StringVar(&o.name, "name", "", "")
 	f.StringVar(&o.style, "style", "standard", "")
+	var without, thin string
+	f.StringVar(&without, "without", "", "")
+	f.StringVar(&thin, "thin-paths", "", "")
 	f.IntVar(&o.page, "code-page", 0, "")
 	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
 	f.BoolVar(&o.force, "force", false, "")
@@ -186,13 +246,16 @@ func parseGarmin(args []string) (o garminOptions, err error) {
 	}
 	switch {
 	case o.in == "":
-		return o, errors.New("usage: ivaldi garmin MAP.pmtiles [options]")
+		return o, errors.New("usage: ivaldi garmin MAP.pmtiles [options]\nexample: ivaldi garmin liberecky.pmtiles")
 	case len(rest) > 0:
 		return o, fmt.Errorf("unexpected '%s'", rest[0])
 	case o.jobs < 1:
 		return o, errors.New("--jobs must be at least 1")
 	}
 	if err := checkStyle(o.style); err != nil {
+		return o, err
+	}
+	if o.want, err = parseContent(without, thin, true); err != nil {
 		return o, err
 	}
 	if o.out == "" {
@@ -366,14 +429,26 @@ func build(ctx context.Context, o options, cache string) error {
 	if o.garmin {
 		out = filepath.Join(work, "map.pmtiles")
 	}
-	res, err := writeMap(ctx, out, base, extra, describe(meta, o.name, has(lines), has(trails), 11, hikingMin, o.maxzoom), area, o.jobs)
+	meta = describe(meta, o.name, has(lines), has(trails), 11, hikingMin, o.maxzoom)
+	inFile := o.want
+	inFile.thin = inFile.thin && !o.garmin // the conversion does it
+	var edit func(id uint64, tile []byte) ([]byte, error)
+	if o.base && (inFile.thin || len(inFile.without) > 0) {
+		inFile.describe(meta)
+		edit = func(id uint64, tile []byte) ([]byte, error) {
+			z, _, _ := tileZXY(id)
+			return inFile.edit(tile, z, z <= o.maxzoom-2)
+		}
+	}
+	res, err := writeMap(ctx, out, base, extra, meta, area, o.jobs, edit)
 	if err != nil {
 		return err
 	}
 	if o.garmin {
-		return convertGarmin(ctx, garminOptions{in: out, out: o.out, name: o.name, style: o.style, jobs: o.jobs, force: o.force})
+		return convertGarmin(ctx, garminOptions{in: out, out: o.out, name: o.name, style: o.style, want: o.want, jobs: o.jobs, force: o.force})
 	}
 	say("done: %s, %s, %d tiles, largest %s", o.out, size(res.size), res.tiles, size(int64(res.largest)))
+	say("look at it with: ivaldi view %s", o.out)
 	return nil
 }
 
@@ -392,7 +467,7 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "", "help", "-h", "--help":
-		fmt.Print(usage, cache, "\n")
+		help(cache)
 		return nil
 	case "version", "--version":
 		fmt.Println("ivaldi", version, "(ivaldimaps)")
@@ -405,8 +480,8 @@ func run(args []string) error {
 	defer stop()
 	switch cmd {
 	case "regions":
-		if len(args) != 2 {
-			return errors.New("usage: ivaldi regions TEXT")
+		if len(args) > 2 {
+			return errors.New("usage: ivaldi regions [TEXT]")
 		}
 		if err := os.MkdirAll(cache, 0o755); err != nil {
 			return err
@@ -414,6 +489,12 @@ func run(args []string) error {
 		list, err := loadRegions(ctx, cache)
 		if err != nil {
 			return err
+		}
+		if len(args) == 1 {
+			list.tree(func(depth int, r region) {
+				fmt.Printf("%-44s %s\n", strings.Repeat("  ", depth)+r.id, r.name)
+			})
+			return nil
 		}
 		found := list.search(args[1])
 		if len(found) == 0 {
@@ -430,7 +511,7 @@ func run(args []string) error {
 	case "garmin":
 		o, err := parseGarmin(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage, cache, "\n")
+			help(cache)
 			return nil
 		}
 		if err == nil {
@@ -440,10 +521,20 @@ func run(args []string) error {
 			return errors.New("interrupted")
 		}
 		return err
+	case "view":
+		o, err := parseView(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			help(cache)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return view(ctx, o)
 	case "build":
 		o, err := parse(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage, cache, "\n")
+			help(cache)
 			return nil
 		}
 		if err != nil {

@@ -108,7 +108,8 @@ func parseRegions(b []byte) (regions, error) {
 		default:
 			continue
 		}
-		out = append(out, region{p.ID, p.Name, p.Parent, p.URLs.PBF, m, math.Abs(planar.Area(m))})
+		name := strings.ReplaceAll(p.Name, "<br />", " ") // in the Polish names
+		out = append(out, region{p.ID, name, p.Parent, p.URLs.PBF, m, math.Abs(planar.Area(m))})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("the list of regions is empty")
@@ -126,6 +127,29 @@ func (r regions) search(text string) (out regions) {
 		}
 	}
 	return
+}
+
+// tree calls show for every region, a country before its parts.
+func (r regions) tree(show func(depth int, i region)) {
+	parts := map[string]regions{}
+	known := map[string]bool{"": true}
+	for _, i := range r {
+		known[i.id] = true
+	}
+	for _, i := range r {
+		if !known[i.parent] {
+			i.parent = ""
+		}
+		parts[i.parent] = append(parts[i.parent], i)
+	}
+	var walk func(parent string, depth int)
+	walk = func(parent string, depth int) {
+		for _, i := range parts[parent] {
+			show(depth, i)
+			walk(i.id, depth+1)
+		}
+	}
+	walk("", 0)
 }
 
 func (r regions) find(id string) (region, error) {

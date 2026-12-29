@@ -426,7 +426,7 @@ func checkTyp(t *testing.T, style string) {
 		}
 	}
 	for level, want := range []int{0x16, 0x16, 0, 0} {
-		if k, _ := lineKind("roads", map[string]any{"kind": "path", "kind_detail": "footway"}, level); k != want {
+		if k, _ := lineKind("roads", map[string]any{"kind": "path", "kind_detail": "footway"}, level, true); k != want {
 			t.Errorf("footway at level %d: type %x", level, k)
 		}
 	}
@@ -524,7 +524,7 @@ func garminSample(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "sample.pmtiles")
-	if _, err := writeMap(context.Background(), path, nil, []*store{s}, describe(nil, "sample", true, true, 11, hikingMin, 14), area, 2); err != nil {
+	if _, err := writeMap(context.Background(), path, nil, []*store{s}, describe(nil, "sample", true, true, 11, hikingMin, 14), area, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -533,7 +533,7 @@ func garminSample(t *testing.T, dir string) string {
 func TestGarminMap(t *testing.T) {
 	dir := t.TempDir()
 	in := garminSample(t, dir)
-	o := garminOptions{in: in, out: filepath.Join(dir, "a.img"), name: "Zkouška", style: "standard", page: 1250, jobs: 2}
+	o := garminOptions{in: in, out: filepath.Join(dir, "a.img"), name: "Zkouška", style: "standard", want: content{thin: true}, page: 1250, jobs: 2}
 	if err := convertGarmin(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +613,7 @@ func TestGarminRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := filepath.Join(dir, "bad.img")
-		if err := convertGarmin(context.Background(), garminOptions{in: path, out: out, name: "x", style: "standard", jobs: 2}); err == nil {
+		if err := convertGarmin(context.Background(), garminOptions{in: path, out: out, name: "x", style: "standard", want: content{thin: true}, jobs: 2}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		left, _ := filepath.Glob(out + "*")

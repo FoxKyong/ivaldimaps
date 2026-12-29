@@ -63,7 +63,7 @@ func openSource(read ranger, size int64) (*source, error) {
 		return nil, err
 	}
 	if h.TileType != typeMvt || h.TileComp != compressGzip && h.TileComp != compressNone {
-		return nil, errors.New("only maps with vector tiles can be converted")
+		return nil, errors.New("only maps with vector tiles can be used")
 	}
 	s := &source{head: h}
 	s.read = func(off, n uint64) ([]byte, error) {
@@ -313,6 +313,7 @@ func mergeLines(in []shape, grid float64) []shape {
 // builder makes one Garmin map.
 type builder struct {
 	src    *source
+	want   content
 	zooms  []int // source zoom of each level, the least detailed one first
 	tile   *garminTile
 	cached quad // the last tile read; neighbouring rectangles often need the same one
@@ -406,6 +407,9 @@ func (b *builder) collect(t, area quad, level int, out []shape) ([]shape, error)
 				}
 				continue
 			}
+			if b.want.drops(l.Name, f.Properties) {
+				continue
+			}
 			var points []orb.Point
 			var polygons []orb.Polygon
 			switch g := f.Geometry.(type) {
@@ -414,7 +418,7 @@ func (b *builder) collect(t, area quad, level int, out []shape) ([]shape, error)
 			case orb.MultiPoint:
 				points = g
 			case orb.LineString, orb.MultiLineString:
-				if kind, label := lineKind(l.Name, f.Properties, level); kind > 0 {
+				if kind, label := lineKind(l.Name, f.Properties, level, b.want.thin); kind > 0 {
 					for _, ln := range lines(g) {
 						add(shape{group: groupLines, kind: kind, label: label, pts: ln})
 					}
@@ -605,7 +609,7 @@ func (b *builder) fill(level int, area quad) (*subdivision, error) {
 			put(closed[:len(closed)-1], 0)
 		}
 	}
-	if detail > 1 {
+	if detail > 1 && b.want.thin {
 		lines = thinOut(lines)
 	}
 	for _, o := range mergeLines(lines, unit*4) { // the world has 8 units per map unit
@@ -628,40 +632,22 @@ func (b *builder) fill(level int, area quad) (*subdivision, error) {
 	return s, nil
 }
 
-// thinOut leaves out paths and service roads where they are so dense that an overview would show one dark area:
-// in cemeteries, parks and on parking places. Hiking marks are lines of their own and stay.
+// thinOut leaves out paths and service roads where they are dense. Hiking marks are lines of their own and stay.
 func thinOut(in []shape) []shape {
-	const cell = extent / 4 // in units of worldZoom: about 200 m in Central Europe
-	const limit = 4 * cell  // length of the lines in a cell
 	small := func(s shape) bool { return s.kind == linePath || s.kind == lineService }
-	walk := func(pts line, visit func(c [2]int, length float64)) {
-		for i := 1; i < len(pts); i++ {
-			a, b := pts[i-1], pts[i]
-			length := math.Hypot(b.x-a.x, b.y-a.y)
-			n := max(1, int(math.Ceil(4*length/cell)))
-			for k := range n {
-				f := (float64(k) + 0.5) / float64(n)
-				visit([2]int{int(math.Floor((a.x + f*(b.x-a.x)) / cell)), int(math.Floor((a.y + f*(b.y-a.y)) / cell))}, length/float64(n))
-			}
-		}
-	}
-	total := map[[2]int]float64{}
+	var lines []line
 	for _, s := range in {
 		if small(s) {
-			walk(s.pts, func(c [2]int, length float64) { total[c] += length })
+			lines = append(lines, s.pts)
 		}
 	}
+	drop := dense(lines)
 	var out []shape
+	i := 0
 	for _, s := range in {
 		if small(s) {
-			var all, dense float64
-			walk(s.pts, func(c [2]int, length float64) {
-				all += length
-				if total[c] > limit {
-					dense += length
-				}
-			})
-			if dense > all/2 {
+			i++
+			if drop[i-1] {
 				continue
 			}
 		}
@@ -689,8 +675,8 @@ func takeTurns(pts line, kinds []int, length float64) (out []shape) {
 	return append(out, shape{kind: kinds[k%len(kinds)], pts: cur})
 }
 
-func (s *source) garminTile(q quad, id int, page *codepage, credit string) (*garminTile, error) {
-	b := &builder{src: s, zooms: []int{int(s.head.MaxZoom)}}
+func (s *source) garminTile(q quad, id int, page *codepage, credit string, want content) (*garminTile, error) {
+	b := &builder{src: s, want: want, zooms: []int{int(s.head.MaxZoom)}}
 	bits := []int{24}
 	for _, l := range garminLevels {
 		if l[0] < b.zooms[len(b.zooms)-1] && l[0] >= int(s.head.MinZoom) {
@@ -751,6 +737,7 @@ func (s *source) choosePage(ctx context.Context) (*codepage, error) {
 type garminOptions struct {
 	in, out, name string
 	style         string
+	want          content
 	page          int // 0: choose
 	jobs          int
 	force         bool
@@ -763,23 +750,11 @@ func convertGarmin(ctx context.Context, o garminOptions) (err error) {
 	if _, err := os.Stat(o.out); err == nil && !o.force {
 		return fmt.Errorf("%s exists; use --force to replace it", o.out)
 	}
-	in, err := os.Open(o.in)
+	src, in, err := openMap(o.in)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	st, err := in.Stat()
-	if err != nil {
-		return err
-	}
-	src, err := openSource(func(off, n uint64) ([]byte, error) {
-		b := make([]byte, n)
-		_, err := in.ReadAt(b, int64(off))
-		return b, err
-	}, st.Size())
-	if err != nil {
-		return fmt.Errorf("%s: %w", o.in, err)
-	}
 	if z := int(src.head.MaxZoom); z < blockZoom+1 || z > worldZoom {
 		return fmt.Errorf("%s: a map with a most detailed zoom of %d to %d is needed, this one has %d", o.in, blockZoom+1, worldZoom, z)
 	}
@@ -828,7 +803,7 @@ func convertGarmin(ctx context.Context, o garminOptions) (err error) {
 		if gctx.Err() != nil {
 			return nil, gctx.Err()
 		}
-		t, err := src.garminTile(q, 0, page, credit)
+		t, err := src.garminTile(q, 0, page, credit, o.want)
 		if err != nil {
 			return nil, err
 		}

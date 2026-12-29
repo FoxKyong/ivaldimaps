@@ -335,7 +335,7 @@ func whole(v any) int {
 }
 
 // lineKind returns the type and the text of a line, 0 for lines that are not drawn. level 0 is the most detailed one.
-func lineKind(layer string, p map[string]any, level int) (int, string) {
+func lineKind(layer string, p map[string]any, level int, thin bool) (int, string) {
 	kind, detail := propText(p["kind"]), propText(p["kind_detail"])
 	name := propText(p["name"])
 	switch layer {
@@ -388,7 +388,7 @@ func lineKind(layer string, p map[string]any, level int) (int, string) {
 			}
 			return 0x02, name
 		case "minor_road":
-			if detail == "service" || detail == "driveway" || detail == "parking_aisle" {
+			if isService(detail) {
 				return lineService, name
 			}
 			return 0x06, name
@@ -400,11 +400,10 @@ func lineKind(layer string, p map[string]any, level int) (int, string) {
 			if level > 2 {
 				return 0, ""
 			}
+			if thin && level > 1 && isFootway(detail) { // those of a cemetery or a park would become one black area
+				return 0, ""
+			}
 			switch detail {
-			case "footway", "steps", "alley", "corridor":
-				if level > 1 { // the paths of a cemetery or a park would become one black area
-					return 0, ""
-				}
 			case "track":
 				if level > 1 { // thin, or it would cover the marks of the hiking routes
 					return linePath, ""
@@ -505,8 +504,8 @@ func pointKind(layer string, p map[string]any, level int) (int, string) {
 			}
 		}
 	case "pois":
-		// famous summits are often tagged as attractions; their elevation tells
-		if ele, ok := number(p["elevation"]); kind == "peak" || kind == "volcano" || kind == "hill" || kind == "attraction" && ok {
+		if isSummit(p) {
+			ele, ok := number(p["elevation"])
 			if level > 2 {
 				return 0, ""
 			}

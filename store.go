@@ -99,8 +99,8 @@ type result struct {
 	size    int64
 }
 
-// writeMap joins the base map and the stores into one PMTiles file.
-func writeMap(ctx context.Context, path string, base *store, stores []*store, meta map[string]any, area orb.MultiPolygon, jobs int) (res result, err error) {
+// writeMap joins the base map and the stores into one PMTiles file. edit, if given, changes the tiles of the base map.
+func writeMap(ctx context.Context, path string, base *store, stores []*store, meta map[string]any, area orb.MultiPolygon, jobs int, edit func(id uint64, tile []byte) ([]byte, error)) (res result, err error) {
 	set := map[uint64]struct{}{}
 	if base != nil {
 		for id := range base.at {
@@ -148,7 +148,7 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 			}
 			slots <- struct{}{}
 			go func() {
-				b, err := pack(id, base, stores)
+				b, err := pack(id, base, stores, edit)
 				c <- packed{b, err}
 				<-slots
 			}()
@@ -237,7 +237,7 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 }
 
 // pack puts the layers of one tile together. Layers of a vector tile can simply follow each other.
-func pack(id uint64, base *store, stores []*store) ([]byte, error) {
+func pack(id uint64, base *store, stores []*store, edit func(id uint64, tile []byte) ([]byte, error)) ([]byte, error) {
 	var raw, extra []byte
 	for _, s := range stores {
 		b, err := s.get(id)
@@ -248,7 +248,7 @@ func pack(id uint64, base *store, stores []*store) ([]byte, error) {
 	}
 	if base != nil {
 		b, err := base.get(id)
-		if err != nil || len(extra) == 0 {
+		if err != nil || len(extra) == 0 && edit == nil {
 			return b, err
 		}
 		if len(b) > 0 {
@@ -258,6 +258,11 @@ func pack(id uint64, base *store, stores []*store) ([]byte, error) {
 			}
 			if raw, err = io.ReadAll(r); err != nil {
 				return nil, err
+			}
+			if edit != nil {
+				if raw, err = edit(id, raw); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}

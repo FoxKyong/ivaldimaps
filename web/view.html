@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ivaldi</title>
+<link rel="icon" href="web/icon.svg">
+<link rel="stylesheet" href="web/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="web/view.css">
+<div id="map"></div>
+<aside id="side">
+	<header>
+		<h1 id="name"></h1>
+		<button id="fold" type="button" aria-expanded="true" aria-controls="body">Hide</button>
+	</header>
+	<div id="body">
+		<p id="facts"></p>
+		<p class="row"><button id="whole" type="button">Whole map</button><span id="zoom"></span></p>
+		<fieldset>
+			<legend>What the map contains</legend>
+			<ul id="layers"></ul>
+			<p class="row"><button id="all" type="button">Show all</button><button id="none" type="button">Hide all</button></p>
+		</fieldset>
+		<p class="note">Click the map to see the data at that place.</p>
+		<p class="note" id="more"></p>
+	</div>
+</aside>
+<section id="found" hidden>
+	<header>
+		<h2 id="count"></h2>
+		<button id="close" type="button">Close</button>
+	</header>
+	<div id="objects"></div>
+</section>
+<div id="message" role="status" hidden></div>
+<script type="module" src="web/view.js"></script>
+</html>

@@ -50,14 +50,16 @@ install -Dm755 ivaldi-linux-amd64 ~/.local/bin/ivaldi
 ```
 
 Tested on Linux, on a PC and on a Raspberry Pi CM5; a user reports that it works on
-a Mac with Apple silicon. The programs for 32-bit ARM, Windows and Intel Macs are
-built from the same source, but nobody has tried them yet. The programs are not
-signed, so Windows and macOS will ask before the first start.
+a Mac with Apple silicon, where the viewer has not been tried yet. The programs for
+32-bit ARM, Windows and Intel Macs are built from the same source, but nobody has
+tried them yet. The programs are not signed, so Windows and macOS will ask before the
+first start.
 
 ## Use
 
 ```sh
-ivaldi regions czech                                  # names for --region
+ivaldi regions                                        # all names for --region
+ivaldi regions czech                                  # only those that match
 ivaldi build --region liberecky -o liberecky.pmtiles
 ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles
 ```
@@ -69,12 +71,32 @@ ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles
 |---|---|
 | `--maxzoom 8-15` | most detailed zoom, default 15; 14 makes the file about half as large, but lacks many street names, bus stops and small places |
 | `--layers base,contours,hiking` | parts to include, default all |
+| `--without LIST` | parts to leave out, see below |
+| `--thin-paths on\|off` | fewer paths in the overviews, default `on` for Garmin devices and `off` for PMTiles |
 | `--contour-step 5\|10\|20\|25\|50` | metres between contour lines, default 10 |
 | `--name TEXT` | name stored in the map, default the file name |
 | `--style NAME` | look of a map for Garmin devices, see [Garmin](#garmin) |
 | `--jobs N` | processor cores to use, default all |
 | `--refresh` | load OpenStreetMap data again instead of using the cache |
 | `--force` | replace an existing output file |
+
+`--without` takes one or more of these, for example `--without buildings,service`:
+
+| Part | What it is |
+|---|---|
+| `buildings` | buildings and house numbers |
+| `addresses` | only the house numbers; Garmin maps have none anyway |
+| `service` | service roads: drives, ways on parking places |
+| `tracks` | field and forest roads |
+| `paths` | paths, footways, cycleways and stairs |
+| `pois` | symbols of shops, stops and others; summits stay |
+
+Marked hiking routes are lines of their own and stay also where the path below them is
+left out. The Olomouc region without `buildings` has 75 MB instead of 89 MB.
+
+`--thin-paths on` leaves out footways and stairs, and paths where they are very dense,
+for example in cemeteries, two zooms before the most detailed one and further out. The
+detailed view always has all of them.
 
 An internet connection is needed. Only the tiles of the area are loaded from
 the large files on the servers; a broken connection is tried again. OpenStreetMap
@@ -93,6 +115,26 @@ Measured on a virtual PC with 2 cores, OpenStreetMap extracts already in the cac
 | all of Czechia | 1.28 GB | 170 s | |
 
 Free disk space of about four times the size of the map is needed while it is made.
+
+## Look at a map
+
+```sh
+ivaldi view liberecky.pmtiles
+```
+
+<img src="docs/images/viewer.png" width="640" alt="The viewer: switches for the parts of the map on the left, data of the clicked objects on the right">
+
+This opens the map in your browser: only this map, without a world map around it. The parts
+of the map can be switched on and off, parts left out with `--without` are marked, and a
+click shows all objects at that place with their data. It works without internet, the map
+stays on your computer: the page comes from `ivaldi` itself and other computers cannot
+reach it. `ivaldi` ends when the page is closed, or with Ctrl+C.
+
+On a computer without a desktop, over ssh for example, `ivaldi` prints the address and
+how to open it from your own computer. `--port N` chooses the port, `--no-browser` only
+prints the address. Tried in Firefox and Chromium on Linux. The browser needs WebGL, which means graphics acceleration in most
+of them. Maps for Garmin devices (`.img`) cannot be shown, look at the PMTiles map they
+are made from.
 
 ## Garmin
 
@@ -129,6 +171,7 @@ in one device.
 | `-o FILE.img` | the file to write, default the name of the map |
 | `--style NAME` | `standard` (default) or `contrast` |
 | `--name TEXT` | name of the map in the device, default the file name |
+| `--without LIST`, `--thin-paths on\|off` | as for `ivaldi build`: one PMTiles map can give several Garmin maps |
 | `--code-page N` | letters of the names: 1250 Central European, 1251 Cyrillic, 1252 Western European, 1253 Greek, 1254 Turkish, 1257 Baltic; default the one that fits best |
 
 Other letters are replaced by similar ones, or by a question mark.
@@ -187,8 +230,8 @@ from tile.openstreetmap.org.
 on, changed or not, passes on its source under the same terms. This does not
 apply to the maps made with it, see the table above for those.
 
-The libraries in the program are under the MIT, BSD and Apache 2.0 licences, their
-texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) and `ivaldi
+The libraries in the program, [MapLibre GL JS](https://maplibre.org) for the viewer among
+them, are under the MIT, ISC, BSD and Apache 2.0 licences, their texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) and `ivaldi
 licences` prints them.
 
 Contributions are welcome under the same licence: by sending one, you license it
