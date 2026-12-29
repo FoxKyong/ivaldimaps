@@ -22,7 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 //go:embed LICENSE
 var licence string
@@ -48,11 +48,12 @@ func size(n int64) string {
 	return fmt.Sprintf("%.2f GB", float64(n)/1e9)
 }
 
-const usage = `ivaldi makes offline maps for small devices: one PMTiles file with a base map,
-contour lines and hiking routes.
+const usage = `ivaldi makes offline maps for small devices: one file with a base map, contour lines
+and hiking routes, as PMTiles or for Garmin devices.
 
   ivaldi regions TEXT              names for --region, e.g. ivaldi regions czech
   ivaldi build [options]           make a map
+  ivaldi garmin MAP.pmtiles [options]   convert such a map for Garmin devices
   ivaldi version
   ivaldi licences                  licence of the program and of its libraries
 
@@ -60,22 +61,34 @@ Options of build:
   --region NAME                    a region, see 'ivaldi regions'
   --bbox WEST,SOUTH,EAST,NORTH     or a rectangle in degrees
   --area-file FILE                 or a GeoJSON file with a polygon
-  -o FILE.pmtiles                  the file to write
+  -o FILE.pmtiles                  the file to write; with the ending .img a map for Garmin devices
   --maxzoom N                      most detailed zoom, 8 to 15 (default 15)
   --layers base,contours,hiking    parts to include (default all)
   --contour-step METRES            5, 10, 20, 25 or 50 (default 10)
   --name TEXT                      name stored in the map (default: the file name)
+  --style NAME                     look of a map for Garmin devices, see below
   --jobs N                         processor cores to use (default all)
   --refresh                        load OpenStreetMap data again even if they are in the cache
   --force                          replace an existing file
+
+Options of garmin:
+  -o FILE.img                      the file to write (default: the name of the map with .img)
+  --style NAME                     standard, or contrast with stronger roads for displays with few colours,
+                                   e.g. of watches (default standard)
+  --name TEXT                      name of the map on the device (default: the file name)
+  --code-page N                    letters of the names: 1250 Central European, 1251 Cyrillic, 1252 Western
+                                   European, 1253 Greek, 1254 Turkish, 1257 Baltic (default: the best one)
+  --jobs N, --force                as above
 
 Downloads are kept in the cache folder: `
 
 type options struct {
 	region, bbox, file, out, layers, name string
+	style                                 string
 	maxzoom, step, jobs                   int
 	refresh, force                        bool
 	base, contours, hiking                bool
+	garmin                                bool
 }
 
 func parse(args []string) (o options, err error) {
@@ -88,6 +101,7 @@ func parse(args []string) (o options, err error) {
 	f.StringVar(&o.out, "output", "", "")
 	f.StringVar(&o.layers, "layers", "base,contours,hiking", "")
 	f.StringVar(&o.name, "name", "", "")
+	f.StringVar(&o.style, "style", "", "")
 	f.IntVar(&o.maxzoom, "maxzoom", 15, "")
 	f.IntVar(&o.step, "contour-step", 10, "")
 	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
@@ -128,6 +142,65 @@ func parse(args []string) (o options, err error) {
 		default:
 			return o, errors.New("--layers accepts only base, contours and hiking")
 		}
+	}
+	o.garmin = strings.EqualFold(filepath.Ext(o.out), ".img")
+	if o.garmin && o.maxzoom <= blockZoom {
+		return o, fmt.Errorf("a map for Garmin needs --maxzoom %d or more", blockZoom+1)
+	}
+	if !o.garmin && o.style != "" {
+		return o, errors.New("--style is for Garmin maps (.img) only: the look of a PMTiles map is up to the program that shows it")
+	}
+	if o.garmin {
+		if o.style == "" {
+			o.style = "standard"
+		}
+		if err := checkStyle(o.style); err != nil {
+			return o, err
+		}
+	}
+	if o.name == "" {
+		o.name = strings.TrimSuffix(filepath.Base(o.out), filepath.Ext(o.out))
+	}
+	return o, nil
+}
+
+func parseGarmin(args []string) (o garminOptions, err error) {
+	f := flag.NewFlagSet("garmin", flag.ContinueOnError)
+	f.SetOutput(discard{})
+	f.StringVar(&o.out, "o", "", "")
+	f.StringVar(&o.out, "output", "", "")
+	f.StringVar(&o.name, "name", "", "")
+	f.StringVar(&o.style, "style", "standard", "")
+	f.IntVar(&o.page, "code-page", 0, "")
+	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
+	f.BoolVar(&o.force, "force", false, "")
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the map may stand before the options
+		o.in, args = args[0], args[1:]
+	}
+	if err = f.Parse(args); err != nil {
+		return
+	}
+	rest := f.Args()
+	if o.in == "" && len(rest) > 0 {
+		o.in, rest = rest[0], rest[1:]
+	}
+	switch {
+	case o.in == "":
+		return o, errors.New("usage: ivaldi garmin MAP.pmtiles [options]")
+	case len(rest) > 0:
+		return o, fmt.Errorf("unexpected '%s'", rest[0])
+	case o.jobs < 1:
+		return o, errors.New("--jobs must be at least 1")
+	}
+	if err := checkStyle(o.style); err != nil {
+		return o, err
+	}
+	if o.out == "" {
+		o.out = strings.TrimSuffix(o.in, filepath.Ext(o.in))
+		if o.style != "standard" {
+			o.out += "-" + o.style
+		}
+		o.out += ".img"
 	}
 	if o.name == "" {
 		o.name = strings.TrimSuffix(filepath.Base(o.out), filepath.Ext(o.out))
@@ -289,9 +362,16 @@ func build(ctx context.Context, o options, cache string) error {
 		}
 	}
 	has := func(s *store) bool { return s != nil && len(s.at) > 0 }
-	res, err := writeMap(ctx, o.out, base, extra, describe(meta, o.name, has(lines), has(trails), 11, hikingMin, o.maxzoom), area, o.jobs)
+	out := o.out
+	if o.garmin {
+		out = filepath.Join(work, "map.pmtiles")
+	}
+	res, err := writeMap(ctx, out, base, extra, describe(meta, o.name, has(lines), has(trails), 11, hikingMin, o.maxzoom), area, o.jobs)
 	if err != nil {
 		return err
+	}
+	if o.garmin {
+		return convertGarmin(ctx, garminOptions{in: out, out: o.out, name: o.name, style: o.style, jobs: o.jobs, force: o.force})
 	}
 	say("done: %s, %s, %d tiles, largest %s", o.out, size(res.size), res.tiles, size(int64(res.largest)))
 	return nil
@@ -347,6 +427,19 @@ func run(args []string) error {
 			fmt.Println()
 		}
 		return nil
+	case "garmin":
+		o, err := parseGarmin(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Print(usage, cache, "\n")
+			return nil
+		}
+		if err == nil {
+			err = convertGarmin(ctx, o)
+		}
+		if ctx.Err() != nil {
+			return errors.New("interrupted")
+		}
+		return err
 	case "build":
 		o, err := parse(args[1:])
 		if errors.Is(err, flag.ErrHelp) {

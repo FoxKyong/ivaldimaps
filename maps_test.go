@@ -392,8 +392,11 @@ func TestOptions(t *testing.T) {
 	if o, err := parse([]string{"--bbox", "1,2,3,4", "-o", "dir/krk.pmtiles", "--layers", "base,hiking"}); err != nil || o.name != "krk" || o.contours || !o.base {
 		t.Error(o, err)
 	}
-	for _, a := range []string{"", "--region a", "--region a --bbox 1,2,3,4 -o x", "--region a -o x --layers foo", "--region a -o x --maxzoom 20",
-		"--region a -o x --contour-step 7", "--region a -o x --jobs 0", "--region a -o x y", "--nonsense"} {
+	if o, err := parse(strings.Fields("--region a -o a.IMG")); err != nil || !o.garmin {
+		t.Error(o, err)
+	}
+	for _, a := range []string{"", "--region a", "--region a -o x.img --maxzoom 10", "--region a --bbox 1,2,3,4 -o x", "--region a -o x --layers foo", "--region a -o x --maxzoom 20",
+		"--region a -o x --contour-step 7", "--region a -o x --jobs 0", "--region a -o x y", "--region a -o x.pmtiles --style contrast", "--region a -o x.img --style y", "--nonsense"} {
 		if _, err := parse(strings.Fields(a)); err == nil {
 			t.Errorf("%q accepted", a)
 		}

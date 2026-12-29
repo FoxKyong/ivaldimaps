@@ -1,8 +1,8 @@
 # ivaldimaps
 
 Offline vector maps for small devices, made on your own computer: choose a
-region or a rectangle and get one [PMTiles](https://docs.protomaps.com/pmtiles/)
-file with up to three parts:
+region or a rectangle and get one file, [PMTiles](https://docs.protomaps.com/pmtiles/)
+or a Garmin map (`.img`), with up to three parts:
 
 - **base** – roads, paths, water, forests, buildings, places and peaks,
 - **contours** – contour lines, 10 m apart by default,
@@ -29,6 +29,8 @@ lines and hiking routes are two more layers, see [Tiles](#tiles); a program that
 does not know them leaves them out. Tested with GNSS Info 1.3. Programs that need
 maps made of pictures, or another file format, cannot use them.
 
+For Garmin devices there is a separate output, see [Garmin](#garmin).
+
 ## Install
 
 Download the program for your system from
@@ -47,9 +49,10 @@ sha256sum -c --ignore-missing SHA256SUMS
 install -Dm755 ivaldi-linux-amd64 ~/.local/bin/ivaldi
 ```
 
-Tested on Linux, on a PC and on a Raspberry Pi CM5. The programs for 32-bit ARM,
-Windows and macOS are built from the same source, but nobody has tried them yet.
-They are not signed, so Windows and macOS will ask before the first start.
+Tested on Linux, on a PC and on a Raspberry Pi CM5; a user reports that it works on
+a Mac with Apple silicon. The programs for 32-bit ARM, Windows and Intel Macs are
+built from the same source, but nobody has tried them yet. The programs are not
+signed, so Windows and macOS will ask before the first start.
 
 ## Use
 
@@ -68,6 +71,7 @@ ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles
 | `--layers base,contours,hiking` | parts to include, default all |
 | `--contour-step 5\|10\|20\|25\|50` | metres between contour lines, default 10 |
 | `--name TEXT` | name stored in the map, default the file name |
+| `--style NAME` | look of a map for Garmin devices, see [Garmin](#garmin) |
 | `--jobs N` | processor cores to use, default all |
 | `--refresh` | load OpenStreetMap data again instead of using the cache |
 | `--force` | replace an existing output file |
@@ -89,6 +93,56 @@ Measured on a virtual PC with 2 cores, OpenStreetMap extracts already in the cac
 | all of Czechia | 1.28 GB | 170 s | |
 
 Free disk space of about four times the size of the map is needed while it is made.
+
+## Garmin
+
+```sh
+ivaldi build --region liberecky -o liberecky.img    # a new map
+ivaldi garmin liberecky.pmtiles                     # or from a map made before, no internet needed
+```
+
+Tried on a **GPSMAP 67**, up to the map of all of Czechia; a map of one region is
+redrawn faster there. The map of a region has been tried on a **fēnix 7**, too. Other
+devices, older ones above all, have not been tried yet; reports are welcome.
+
+The map has roads, paths, water, forests, buildings, names, symbols of the device,
+contour lines and the hiking routes in the colours of their marks; two marks on
+one way are drawn in turns. There is no routing and no search by name.
+Elevations of contour lines follow the units set in the device.
+
+Copy the file into the folder `Garmin` of the device or of its memory card, under a
+name that is not there yet, and restart the device. Make a backup first and do not
+replace the maps that are there. A memory card has to be formatted as FAT32. On the GPSMAP 67 the map is switched on in the Map Manager, and the
+layer "CityNavigator" of the map page shows or hides it. It is drawn above
+TopoActive maps; while it is on, it covers them. On the fēnix 7 a map
+that was switched off sometimes stayed visible, even after zooming.
+
+There are two styles. `standard` is for handheld devices. `contrast` has stronger
+colours and darker edges of roads for displays with few colours, for example of
+watches. The data are the same.
+
+A map with the same `--name` has the same numbers inside, so do not keep two of them
+in one device.
+
+| Option | Meaning |
+|---|---|
+| `-o FILE.img` | the file to write, default the name of the map |
+| `--style NAME` | `standard` (default) or `contrast` |
+| `--name TEXT` | name of the map in the device, default the file name |
+| `--code-page N` | letters of the names: 1250 Central European, 1251 Cyrillic, 1252 Western European, 1253 Greek, 1254 Turkish, 1257 Baltic; default the one that fits best |
+
+Other letters are replaced by similar ones, or by a question mark.
+
+| Area | PMTiles | Garmin | Time |
+|---|---|---|---|
+| Krkonoše, `--maxzoom 14` | 16.5 MB | 6.6 MB | 2 s |
+| Olomouc region | 89 MB | 29 MB | 7 s |
+| all of Czechia | 1.28 GB | 437 MB | 90 s |
+
+The writer follows the descriptions of the format by
+[John Mechalas](https://sourceforge.net/projects/garmin-img/) and
+[Herbert Oppmann](https://www.memotech.franken.de/FileFormats/). ivaldimaps is not
+connected with Garmin.
 
 ## Build
 
