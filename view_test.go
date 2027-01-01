@@ -139,7 +139,18 @@ func TestViewerEnds(t *testing.T) {
 }
 
 func TestViewOptions(t *testing.T) {
-	if o, err := parseView([]string{"a.pmtiles", "--port", "8000", "--no-browser"}); err != nil || o != (viewOptions{"a.pmtiles", 8000, true}) {
+	if o, err := parseView([]string{"--terminal", "a.pmtiles"}); err != nil || o != (viewOptions{in: "a.pmtiles", terminal: true}) {
+		t.Error(o, err)
+	}
+	if o, err := parseView([]string{"a.pmtiles", "--terminal", "--light", "--lines", "dots", "--colors", "256"}); err != nil || o != (viewOptions{in: "a.pmtiles", terminal: true, light: true, lines: "dots", colors: "256"}) {
+		t.Error(o, err)
+	}
+	for _, args := range []string{"a --terminal --port 80", "a --terminal --no-browser", "a --light", "a --lines dots", "a --terminal --lines x", "a --terminal --colors 16"} {
+		if _, err := parseView(strings.Fields(args)); err == nil {
+			t.Error(args, "was accepted")
+		}
+	}
+	if o, err := parseView([]string{"a.pmtiles", "--port", "8000", "--no-browser"}); err != nil || o != (viewOptions{in: "a.pmtiles", port: 8000, noBrowser: true}) {
 		t.Error(o, err)
 	}
 	for _, a := range [][]string{nil, {"a.img"}, {"a", "b"}, {"a", "--port", "70000"}, {"--nonsense", "a"}} {

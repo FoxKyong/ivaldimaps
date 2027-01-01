@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const version = "1.4.0"
+const version = "1.5.0"
 
 //go:embed LICENSE
 var licence string
@@ -51,6 +51,7 @@ and hiking routes, as PMTiles or for Garmin devices.
   ivaldi regions TEXT              only those that match, e.g. ivaldi regions czech
   ivaldi build [options]           make a map
   ivaldi view MAP.pmtiles          look at a map in the browser
+  ivaldi view --terminal MAP.pmtiles   look at it right here in the terminal, also over ssh
   ivaldi garmin MAP.pmtiles [options]   convert such a map for Garmin devices
   ivaldi meshtastic MAP.pmtiles [options]   convert such a map for Meshtastic devices with a display
   ivaldi version
@@ -95,6 +96,12 @@ Options of view and gui:
   --no-browser                     only print the address
   --work-dir FOLDER                only for gui: as above
 
+Options of view --terminal:
+  --light                          light colours
+  --lines NAME                     how lines are drawn: dots, blocks or coarse (default: what was chosen last
+                                   with the key d, or what the terminal is sure to show well)
+  --colors full|256                colours of the terminal (default: what it says)
+
 Parts for --without, e.g. --without buildings,service:
   buildings                        buildings and house numbers
   addresses                        only the house numbers
@@ -119,6 +126,9 @@ Examples:
 
   Look at it:
     ivaldi view liberecky.pmtiles
+
+  Look at it in the terminal, e.g. over ssh:
+    ivaldi view --terminal liberecky.pmtiles
 
   Make a map of a rectangle (west, south, east, north):
     ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles

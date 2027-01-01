@@ -178,6 +178,62 @@ prints the address. Tried in Firefox and Chromium on Linux. The browser needs We
 of them. Maps for Garmin and Meshtastic devices cannot be shown, look at the PMTiles map
 they are made from.
 
+### In the terminal
+
+```sh
+ivaldi view --terminal liberecky.pmtiles
+```
+
+<img src="docs/images/terminal.png" width="640" alt="The mountain Sněžka in the terminal: contour lines, streams and marked trails drawn with characters">
+
+The same map made of characters, without a browser and without internet. It works over
+ssh, too: put the map and `ivaldi` on the other computer and start it there.
+
+| Key | |
+|---|---|
+| arrows, `h` `j` `k` `l` | move, with Shift half a screen |
+| `+` `-` | zoom |
+| `/` | find a place, a summit, or a position such as `50.736, 15.740`; accents are not needed |
+| Enter | what is in the middle of the screen |
+| `v` | parts of the map, the numbers switch them |
+| `t` | dark or light colours |
+| `d` | other characters for the lines |
+| `?` `q` | help, end |
+
+With the mouse: drag, turn the wheel, click on an object. Hiking routes that share a path
+take turns on it with their colours.
+
+Tried in Konsole, Alacritty and Kitty on Linux, also on a ClockworkPi with a Raspberry Pi
+CM5. Not tried on Windows and on a Mac yet.
+
+**Dots, blocks or coarse:** Press `d` until the lines look best. `ivaldi` keeps the choice
+for this terminal, and the one of dark or light colours, too. `dots` are the finest, but
+the terminal needs to show the letters for the blind (Braille) well. Kitty, foot, Ghostty,
+WezTerm and Contour draw them themselves and start with them. Konsole and Alacritty take them
+from a font, and when that one shows the empty places as well, all lines become grey boxes.
+So they start with `blocks`, which they draw themselves (Alacritty since 0.13.2). Other
+terminals start with `coarse` characters, which nearly every font has.
+
+On Linux a small file can give Konsole a font with good dots, for example
+`~/.config/fontconfig/conf.d/99-braille.conf`. Replace both names, the first one is the
+font of your terminal:
+
+```xml
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <match target="pattern">
+    <test name="family"><string>SauceCodePro Nerd Font</string></test>
+    <edit name="family" mode="append" binding="strong">
+      <string>IosevkaTerm Nerd Font Mono</string>
+    </edit>
+  </match>
+</fontconfig>
+```
+
+Over ssh many terminals do not tell that they show all colours; if yours does, add
+`--colors full`.
+
 ## Garmin
 
 ```sh

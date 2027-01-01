@@ -37,6 +37,10 @@ type viewOptions struct {
 	in        string
 	port      int
 	noBrowser bool
+	terminal  bool
+	light     bool
+	lines     string // dots, blocks, coarse or "": what is usually good in this terminal
+	colors    string // full, 256 or "": what the terminal is known for
 }
 
 func parseView(args []string) (o viewOptions, err error) {
@@ -44,6 +48,10 @@ func parseView(args []string) (o viewOptions, err error) {
 	f.SetOutput(discard{})
 	f.IntVar(&o.port, "port", 0, "")
 	f.BoolVar(&o.noBrowser, "no-browser", false, "")
+	f.BoolVar(&o.terminal, "terminal", false, "")
+	f.BoolVar(&o.light, "light", false, "")
+	f.StringVar(&o.colors, "colors", "", "")
+	f.StringVar(&o.lines, "lines", "", "")
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the map may stand before the options
 		o.in, args = args[0], args[1:]
 	}
@@ -61,6 +69,14 @@ func parseView(args []string) (o viewOptions, err error) {
 		return o, fmt.Errorf("unexpected '%s'", rest[0])
 	case o.port < 0 || o.port > 65535:
 		return o, errors.New("--port must be 1 to 65535")
+	case o.terminal && (o.port != 0 || o.noBrowser):
+		return o, errors.New("--terminal needs no browser: leave out --port and --no-browser")
+	case !o.terminal && (o.light || o.colors != "" || o.lines != ""):
+		return o, errors.New("--light, --lines and --colors are for --terminal")
+	case o.lines != "" && o.lines != "dots" && o.lines != "blocks" && o.lines != "coarse":
+		return o, errors.New("--lines must be dots, blocks or coarse")
+	case o.colors != "" && o.colors != "full" && o.colors != "256":
+		return o, errors.New("--colors must be full or 256")
 	case strings.EqualFold(filepath.Ext(o.in), ".img"):
 		return o, errors.New("maps for Garmin devices (.img) cannot be shown, only the PMTiles map they are made from")
 	}
@@ -380,6 +396,9 @@ func serve(ctx context.Context, h http.Handler, port int, noBrowser bool, what s
 }
 
 func view(ctx context.Context, o viewOptions) error {
+	if o.terminal {
+		return viewTerminal(ctx, o)
+	}
 	s, f, info, err := openView(o.in)
 	if err != nil {
 		return err
@@ -392,5 +411,8 @@ func view(ctx context.Context, o viewOptions) error {
 		return err
 	}
 	fmt.Printf("%s, %s, zoom %d to %d\n\n", o.in, info.Size, info.MinZoom, info.MaxZoom)
+	if !o.noBrowser && !hasScreen() {
+		fmt.Printf("To look at the map right here in the terminal: ivaldi view --terminal %s\n\n", o.in)
+	}
 	return serve(ctx, h, o.port, o.noBrowser, "The map")
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- Look at a map in the terminal, also over ssh: `ivaldi view --terminal map.pmtiles`. Move and zoom with the keys or the mouse, find places and summits, switch parts of the map, and see what is at a place. The key `d` changes how the lines are drawn; the choice is kept for each terminal.
+
 ## 1.4.0
 
 - Maps for Meshtastic devices with a colour display and a memory card: `ivaldi meshtastic map.pmtiles` draws them from a finished map, and the window has Meshtastic as a third format. Firmware 2.8.1 or newer is needed. Tried on a T-Deck Plus with firmware 2.8.3.
