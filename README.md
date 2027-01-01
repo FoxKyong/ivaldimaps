@@ -184,7 +184,7 @@ they are made from.
 ivaldi view --terminal liberecky.pmtiles
 ```
 
-<img src="docs/images/terminal.png" width="640" alt="The mountain Sněžka in the terminal: contour lines, streams and marked trails drawn with characters">
+<img src="docs/images/terminal-dots.png" width="640" alt="The mountain Sněžka in the terminal: contour lines, streams and marked trails drawn with dots">
 
 The same map made of characters, without a browser and without internet. It works over
 ssh, too: put the map and `ivaldi` on the other computer and start it there.
@@ -213,6 +213,10 @@ WezTerm and Contour draw them themselves and start with them. Konsole and Alacri
 from a font, and when that one shows the empty places as well, all lines become grey boxes.
 So they start with `blocks`, which they draw themselves (Alacritty since 0.13.2). Other
 terminals start with `coarse` characters, which nearly every font has.
+
+The picture above has dots, and this is the same place with blocks:
+
+<img src="docs/images/terminal.png" width="640" alt="The same part of the map drawn with blocks: the lines are wider and solid">
 
 On Linux a small file can give Konsole a font with good dots, for example
 `~/.config/fontconfig/conf.d/99-braille.conf`. Replace both names, the first one is the
