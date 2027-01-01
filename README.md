@@ -52,6 +52,13 @@ sha256sum -c --ignore-missing SHA256SUMS
 install -Dm755 ivaldi-linux-amd64 ~/.local/bin/ivaldi
 ```
 
+On Arch Linux there is a package in the AUR,
+[`ivaldimaps`](https://aur.archlinux.org/packages/ivaldimaps):
+
+```sh
+git clone https://aur.archlinux.org/ivaldimaps.git && cd ivaldimaps && makepkg -si
+```
+
 Tested on Linux, on a PC and on a Raspberry Pi CM5. There is no file for RISC-V, but
 built [from source](#build) it makes and shows maps on an Orange Pi RV2 with Debian 13
 (Armbian), too. A user reports that it works on a Mac with Apple silicon, where the
