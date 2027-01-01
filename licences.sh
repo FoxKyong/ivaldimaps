@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 [ -f THIRD_PARTY_LICENSES.txt ] || touch THIRD_PARTY_LICENSES.txt # the program embeds it
 modules=
-for t in linux/arm64 linux/amd64 linux/arm windows/amd64 darwin/arm64 darwin/amd64; do
+for t in linux/arm64 linux/amd64 linux/arm linux/riscv64 windows/amd64 darwin/arm64 darwin/amd64; do
 	list=$(GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go list -deps \
 		-f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' .)
 	modules="$modules

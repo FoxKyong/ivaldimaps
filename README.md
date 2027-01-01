@@ -43,6 +43,7 @@ Download the program for your system from
 | `ivaldi-linux-amd64` | Linux on a PC |
 | `ivaldi-linux-arm64` | Raspberry Pi and other boards, 64-bit system |
 | `ivaldi-linux-arm` | the same, 32-bit system (ARMv7) |
+| `ivaldi-linux-riscv64` | boards with a 64-bit RISC-V processor |
 | `ivaldi-windows-amd64.exe` | Windows |
 | `ivaldi-mac-app-arm64.zip`, `ivaldi-mac-app-amd64.zip` | macOS 13 or newer on Apple silicon, on Intel: an application for a double click |
 | `ivaldi-darwin-arm64`, `ivaldi-darwin-amd64` | the same for the command line |
@@ -59,13 +60,12 @@ On Arch Linux there is a package in the AUR,
 git clone https://aur.archlinux.org/ivaldimaps.git && cd ivaldimaps && makepkg -si
 ```
 
-Tested on Linux, on a PC and on a Raspberry Pi CM5. There is no file for RISC-V, but
-built [from source](#build) it makes and shows maps on an Orange Pi RV2 with Debian 13
-(Armbian), too. A user reports that it works on a Mac with Apple silicon, where the
-viewer, the window and the application have not been tried yet. The Windows program made
-maps in Wine, but nobody has tried it on Windows itself. The programs for 32-bit ARM and
-Intel Macs are built from the same source and not tried at all. The programs are not
-signed, so Windows and macOS will ask before the first start.
+Tested on Linux, on a PC, on a Raspberry Pi CM5 and on an Orange Pi RV2 (RISC-V, built
+there from source, Debian 13 from Armbian). A user reports that it works on a Mac with
+Apple silicon, where the viewer, the window and the application have not been tried yet.
+The Windows program made maps in Wine, but nobody has tried it on Windows itself. The
+programs for 32-bit ARM and Intel Macs are built from the same source and not tried at
+all. The programs are not signed, so Windows and macOS will ask before the first start.
 
 ## Make a map in the window
 
@@ -212,7 +212,8 @@ With the mouse: drag, turn the wheel, click on an object. Hiking routes that sha
 take turns on it with their colours.
 
 Tried in Konsole, Alacritty and Kitty on Linux, also on a ClockworkPi with a Raspberry Pi
-CM5 and on an Orange Pi RV2 (RISC-V). It moves smoothly on both. Not tried on Windows and on a Mac yet.
+CM5 and on an Orange Pi RV2 (RISC-V). It moves smoothly on both. Not tried on Windows and
+on a Mac yet.
 
 **Dots, blocks or coarse:** Press `d` until the lines look best. `ivaldi` keeps the choice
 for this terminal, and the one of dark or light colours, too. `dots` are the finest, but

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 git diff --quiet -- THIRD_PARTY_LICENSES.txt || { echo "THIRD_PARTY_LICENSES.txt has changed, commit it first" >&2; exit 1; }
 mkdir -p dist
 rm -rf dist/ivaldi-* dist/SHA256SUMS
-for t in linux/arm64 linux/amd64 linux/arm windows/amd64 darwin/arm64 darwin/amd64; do
+for t in linux/arm64 linux/amd64 linux/arm linux/riscv64 windows/amd64 darwin/arm64 darwin/amd64; do
 	os=${t%/*} arch=${t#*/} ext=
 	[ "$os" = windows ] && ext=.exe
 	echo "$t"

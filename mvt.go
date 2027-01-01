@@ -152,10 +152,12 @@ func clip(ln line, x0, y0, x1, y1 float64) []line {
 			if len(cur) > 1 {
 				out = append(out, cur)
 			}
-			cur = line{{a.x + t0*dx, a.y + t0*dy}}
+			// float64() rounds the product first. Without it arm64 and riscv64 do both steps
+			// in one, and a point on the edge of the tile comes out next to it.
+			cur = line{{a.x + float64(t0*dx), a.y + float64(t0*dy)}}
 		}
 		if t1 < 1 {
-			out = append(out, append(cur, point{a.x + t1*dx, a.y + t1*dy}))
+			out = append(out, append(cur, point{a.x + float64(t1*dx), a.y + float64(t1*dy)}))
 			cur = nil
 		} else {
 			cur = append(cur, b)

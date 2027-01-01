@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- A program for Linux on RISC-V, `ivaldi-linux-riscv64`.
+- Lines cut at the edge of a tile are rounded on 64-bit ARM and RISC-V like on a PC. Maps made there with 1.5.0 are fine; only a test failed when the program was built from source.
+
 ## 1.5.0
 
 - Look at a map in the terminal, also over ssh: `ivaldi view --terminal map.pmtiles`. Move and zoom with the keys or the mouse, find places and summits, switch parts of the map, and see what is at a place. The key `d` changes how the lines are drawn; the choice is kept for each terminal.
