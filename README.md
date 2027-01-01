@@ -52,12 +52,13 @@ sha256sum -c --ignore-missing SHA256SUMS
 install -Dm755 ivaldi-linux-amd64 ~/.local/bin/ivaldi
 ```
 
-Tested on Linux, on a PC and on a Raspberry Pi CM5; a user reports that it works on
-a Mac with Apple silicon, where the viewer, the window and the application have not been
-tried yet. The Windows program made maps in Wine, but nobody has tried it on Windows
-itself. The programs for 32-bit ARM and Intel Macs are built from the same source and
-not tried at all. The programs are not signed, so Windows and macOS will ask before the
-first start.
+Tested on Linux, on a PC and on a Raspberry Pi CM5. There is no file for RISC-V, but
+built [from source](#build) it makes and shows maps on an Orange Pi RV2 with Debian 13
+(Armbian), too. A user reports that it works on a Mac with Apple silicon, where the
+viewer, the window and the application have not been tried yet. The Windows program made
+maps in Wine, but nobody has tried it on Windows itself. The programs for 32-bit ARM and
+Intel Macs are built from the same source and not tried at all. The programs are not
+signed, so Windows and macOS will ask before the first start.
 
 ## Make a map in the window
 
@@ -204,7 +205,7 @@ With the mouse: drag, turn the wheel, click on an object. Hiking routes that sha
 take turns on it with their colours.
 
 Tried in Konsole, Alacritty and Kitty on Linux, also on a ClockworkPi with a Raspberry Pi
-CM5. Not tried on Windows and on a Mac yet.
+CM5 and on an Orange Pi RV2 (RISC-V). It moves smoothly on both. Not tried on Windows and on a Mac yet.
 
 **Dots, blocks or coarse:** Press `d` until the lines look best. `ivaldi` keeps the choice
 for this terminal, and the one of dark or light colours, too. `dots` are the finest, but
