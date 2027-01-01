@@ -150,7 +150,7 @@ func shortage(work, maps string, e estimate) string {
 		}
 		return fmt.Sprintf("There is not enough space: about %s are needed in %s, %s are free.", size(need), folder, size(free))
 	}
-	forWork, forMaps := e.Load+e.Map, 2*e.Map
+	forWork, forMaps := e.Load+e.Map, 2*e.Map+2*e.Pictures
 	freeWork, disk := space(work)
 	freeMaps, other := space(maps)
 	if disk == other {

@@ -33,6 +33,10 @@ modules=$(echo "$modules" | sed '/^$/d' | sort -u)
 		[ $n = 1 ] || { echo "no licence file: $path" >&2; exit 1; }
 	done
 	echo
+	echo "==== Noto Sans, https://notofonts.github.io ===="
+	echo
+	cat fonts/OFL.txt
+	echo
 	echo "==== MapLibre GL JS, https://github.com/maplibre/maplibre-gl-js ===="
 	echo
 	cat web/maplibre/LICENSE.txt

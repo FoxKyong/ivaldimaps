@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+- Maps for Meshtastic devices with a colour display and a memory card: `ivaldi meshtastic map.pmtiles` draws them from a finished map, and the window has Meshtastic as a third format. Firmware 2.8.1 or newer is needed. Tried on a T-Deck Plus with firmware 2.8.3.
+
 ## 1.3.0
 
 - Maps can be made in a window: start `ivaldi` without a command, or with a double click. It opens in the browser. Choose a region or draw a rectangle, choose what the map contains, see how large it will be, make it and look at it. `ivaldi gui` does the same and has the options `--port` and `--no-browser`.

@@ -193,11 +193,12 @@ func (w *world) tile(ctx context.Context, z, x, y int) ([]byte, error) {
 
 // estimate tells what has to be loaded for a map, and about how large the map will be.
 type estimate struct {
-	Km2     float64  `json:"km2"`
-	Load    int64    `json:"load"` // bytes, without what is there already
-	Map     int64    `json:"map"`  // bytes; 0: not known
-	Sources []string `json:"sources"`
-	OldDays float64  `json:"olddays"` // age of the oldest extract in the working folder; -1: none there
+	Km2      float64  `json:"km2"`
+	Load     int64    `json:"load"`     // bytes, without what is there already
+	Map      int64    `json:"map"`      // bytes; 0: not known
+	Pictures int64    `json:"pictures"` // bytes of the map for Meshtastic, if it is wanted
+	Sources  []string `json:"sources"`
+	OldDays  float64  `json:"olddays"` // age of the oldest extract in the working folder; -1: none there
 }
 
 const (
@@ -269,6 +270,22 @@ func (w *world) estimate(ctx context.Context, area orb.MultiPolygon, sources reg
 		})
 	}
 	return e, g.Wait()
+}
+
+// picturesSize tells about how large a map for Meshtastic will be. The sizes were measured on four maps of Czech regions.
+func picturesSize(area orb.MultiPolygon, maxzoom int) (n int64) {
+	top := min(maxzoom, 14) // more detailed ones are only counted
+	c, err := coverOf(area, top)
+	if err != nil {
+		return 0
+	}
+	last := int64(len(c.ids(top, top)))
+	n = int64(len(c)) * 25000
+	for z, size := top+1, int64(16000); z <= maxzoom; z, size = z+1, size*3/4 {
+		last *= 4
+		n += last * size
+	}
+	return
 }
 
 func (w *world) length(ctx context.Context, url string) (int64, error) {

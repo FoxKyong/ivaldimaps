@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const version = "1.3.0"
+const version = "1.4.0"
 
 //go:embed LICENSE
 var licence string
@@ -52,6 +52,7 @@ and hiking routes, as PMTiles or for Garmin devices.
   ivaldi build [options]           make a map
   ivaldi view MAP.pmtiles          look at a map in the browser
   ivaldi garmin MAP.pmtiles [options]   convert such a map for Garmin devices
+  ivaldi meshtastic MAP.pmtiles [options]   convert such a map for Meshtastic devices with a display
   ivaldi version
   ivaldi licences                  licence of the program and of its libraries
 
@@ -79,6 +80,14 @@ Options of garmin:
   --name TEXT                      name of the map on the device (default: the file name)
   --code-page N                    letters of the names: 1250 Central European, 1251 Cyrillic, 1252 Western
                                    European, 1253 Greek, 1254 Turkish, 1257 Baltic (default: the best one)
+  --without, --thin-paths, --jobs, --force   as above
+
+Options of meshtastic:
+  -o FOLDER                        where to write maps/NAME/NAME.pmtiles, e.g. the memory card (default: the
+                                   folder of the map)
+  --name NAME                      name of the map on the device, up to 19 letters (default: the file name)
+  --maxzoom N                      most detailed zoom, up to 17 (default 15); each one more needs about three
+                                   times as much space
   --without, --thin-paths, --jobs, --force   as above
 
 Options of view and gui:
@@ -131,6 +140,9 @@ Examples:
 
   Convert a finished map for a Garmin device:
     ivaldi garmin liberecky.pmtiles
+
+  Convert it for a Meshtastic device, and copy the folder maps to its memory card:
+    ivaldi meshtastic liberecky.pmtiles
 `
 
 const buildExample = "\nexample: ivaldi build --region liberecky -o liberecky.pmtiles\nmore: ivaldi help"
@@ -566,6 +578,19 @@ func run(args []string) error {
 		}
 		if err == nil {
 			err = convertGarmin(ctx, o)
+		}
+		if ctx.Err() != nil {
+			return errors.New("interrupted")
+		}
+		return err
+	case "meshtastic":
+		o, err := parseMeshtastic(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			help()
+			return nil
+		}
+		if err == nil {
+			err = convertMeshtastic(ctx, o)
 		}
 		if ctx.Err() != nil {
 			return errors.New("interrupted")

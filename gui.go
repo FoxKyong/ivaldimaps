@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,7 +60,8 @@ type wish struct {
 	Bbox     [4]float64 `json:"bbox"` // if there is no region
 	Name     string     `json:"name"`
 	Folder   string     `json:"folder"`
-	Garmin   bool       `json:"garmin"`
+	Format   string     `json:"format"`   // pmtiles, garmin or meshtastic
+	Pictures int        `json:"pictures"` // most detailed zoom of a map for Meshtastic
 	Style    string     `json:"style"`
 	Contours bool       `json:"contours"`
 	Hiking   bool       `json:"hiking"`
@@ -73,14 +75,19 @@ type wish struct {
 }
 
 type plan struct {
-	build    options
-	garmin   *garminOptions // the map for a Garmin device is made from the PMTiles map, which stays to look at
-	commands []string       // the same for the command line
+	build options
+	// the map for a device is made from the PMTiles map, which stays to look at
+	garmin     *garminOptions
+	meshtastic *meshtasticOptions
+	commands   []string // the same for the command line
 }
 
 func (p plan) files() []string {
 	if p.garmin != nil {
 		return []string{p.build.out, p.garmin.out}
+	}
+	if p.meshtastic != nil {
+		return []string{p.build.out, p.meshtastic.file()}
 	}
 	return []string{p.build.out}
 }
@@ -188,7 +195,7 @@ func (w wish) plan() (p plan, err error) {
 	if len(w.Without) > 0 {
 		args = append(args, "--without", strings.Join(w.Without, ","))
 	}
-	if w.Thin && !w.Garmin {
+	if w.Thin && w.Format != "garmin" {
 		args = append(args, "--thin-paths", "on")
 	}
 	if w.Refresh {
@@ -204,7 +211,9 @@ func (w wish) plan() (p plan, err error) {
 		return p, err
 	}
 	p.commands = append(p.commands, quote(args))
-	if w.Garmin {
+	switch w.Format {
+	case "pmtiles":
+	case "garmin":
 		if w.MaxZoom <= blockZoom {
 			return p, fmt.Errorf("a map for Garmin devices needs a detail of %d or more", blockZoom+1)
 		}
@@ -227,6 +236,32 @@ func (w wish) plan() (p plan, err error) {
 		}
 		p.garmin = &g
 		p.commands = append(p.commands, quote(args))
+	case "meshtastic":
+		if w.Pictures > w.MaxZoom+2 {
+			return p, fmt.Errorf("pictures up to zoom %d need a map with a detail of %d or more", w.Pictures, w.Pictures-2)
+		}
+		args = []string{"meshtastic", out, "-o", folder}
+		if len(file) > meshtasticName { // the same name as without the option, but the page shows it
+			file = shortName(file)
+			args = append(args, "--name", file)
+		}
+		if w.Pictures != 15 {
+			args = append(args, "--maxzoom", strconv.Itoa(w.Pictures))
+		}
+		if w.Thin {
+			args = append(args, "--thin-paths", "on")
+		}
+		if w.Replace {
+			args = append(args, "--force")
+		}
+		m, err := parseMeshtastic(args[1:])
+		if err != nil {
+			return p, err
+		}
+		p.meshtastic = &m
+		p.commands = append(p.commands, quote(args))
+	default:
+		return p, errors.New("the format must be pmtiles, garmin or meshtastic")
 	}
 	return p, nil
 }
@@ -238,11 +273,11 @@ type progressOf struct {
 
 // mapFile is a finished map in the folder.
 type mapFile struct {
-	ID     int    `json:"id"`
-	Name   string `json:"name"`
-	Size   string `json:"size"`
-	Time   string `json:"time"`
-	Garmin bool   `json:"garmin"`
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+	Size string `json:"size"`
+	Time string `json:"time"`
+	View bool   `json:"view"` // the viewer can show it
 }
 
 // job is one map that is being made or was made last.
@@ -250,6 +285,7 @@ type job struct {
 	ID       int                   `json:"id"` // 0: nothing was made yet
 	Name     string                `json:"name"`
 	Garmin   bool                  `json:"garmin"`
+	Mesh     bool                  `json:"meshtastic"`
 	Contours bool                  `json:"contours"`
 	Hiking   bool                  `json:"hiking"`
 	Running  bool                  `json:"running"`
@@ -298,10 +334,16 @@ func newGui(ctx context.Context, end func(), start, config string) *gui {
 	g.job.Steps, g.job.Lines, g.job.Files = map[string]progressOf{}, []string{}, []mapFile{}
 	g.who = &audience{afterClose: afterClose, afterLoss: afterLoss, gone: g.gone}
 	g.make = func(ctx context.Context, p plan) error {
-		if err := build(ctx, p.build, g.world.folder()); err != nil || p.garmin == nil {
+		err := build(ctx, p.build, g.world.folder())
+		switch {
+		case err != nil:
 			return err
+		case p.garmin != nil:
+			return convertGarmin(ctx, *p.garmin)
+		case p.meshtastic != nil:
+			return convertMeshtastic(ctx, *p.meshtastic)
 		}
-		return convertGarmin(ctx, *p.garmin)
+		return nil
 	}
 	return g
 }
@@ -360,7 +402,10 @@ func (g *gui) begin(w wish) error {
 	var there existsError
 	for _, f := range p.files() {
 		if _, err := os.Stat(f); err == nil {
-			there = append(there, filepath.Base(f))
+			if rel, err := filepath.Rel(filepath.Dir(p.build.out), f); err == nil {
+				f = rel // the files of one map may differ by their folders only
+			}
+			there = append(there, f)
 		}
 	}
 	if len(there) > 0 && !w.Replace {
@@ -386,7 +431,7 @@ func (g *gui) begin(w wish) error {
 	over := make(chan struct{})
 	g.over = over
 	g.change(func(j *job) {
-		*j = job{ID: j.ID + 1, Name: strings.TrimSpace(w.Name), Garmin: w.Garmin, Contours: w.Contours && w.MaxZoom >= 11, Hiking: w.Hiking, Running: true,
+		*j = job{ID: j.ID + 1, Name: strings.TrimSpace(w.Name), Garmin: p.garmin != nil, Mesh: p.meshtastic != nil, Contours: w.Contours && w.MaxZoom >= 11, Hiking: w.Hiking, Running: true,
 			Steps: map[string]progressOf{}, Lines: []string{}, Files: []mapFile{}, Began: time.Now()}
 	})
 	listen(listener{
@@ -419,6 +464,9 @@ func (g *gui) begin(w wish) error {
 			default:
 				for _, f := range p.files() {
 					if m, err := g.fileOf(f); err == nil {
+						if rel, err := filepath.Rel(filepath.Dir(p.build.out), f); err == nil {
+							m.Name = rel
+						}
 						j.Files = append(j.Files, m)
 					}
 				}
@@ -445,7 +493,22 @@ func (g *gui) fileOf(path string) (mapFile, error) {
 		i = len(g.paths)
 		g.paths = append(g.paths, path)
 	}
-	return mapFile{i, filepath.Base(path), size(st.Size()), st.ModTime().Format("2006-01-02 15:04"), strings.EqualFold(filepath.Ext(path), ".img")}, nil
+	return mapFile{i, filepath.Base(path), size(st.Size()), st.ModTime().Format("2006-01-02 15:04"), hasVectors(path)}, nil
+}
+
+// hasVectors tells if a map is one for the viewer: not a Garmin map, and not one made of pictures.
+func hasVectors(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, headerSize)
+	if _, err := io.ReadFull(f, b); err != nil {
+		return false
+	}
+	h, err := readHeader(b)
+	return err == nil && h.TileType == typeMvt
 }
 
 func (g *gui) maps(folder string) ([]mapFile, error) {
@@ -717,6 +780,9 @@ func (g *gui) pages() (http.Handler, error) {
 			return
 		}
 		e, err := g.world.estimate(r.Context(), area, sources, p.build)
+		if p.meshtastic != nil && e.Map > 0 {
+			e.Pictures = picturesSize(area, p.meshtastic.maxzoom)
+		}
 		out := map[string]any{"commands": p.commands, "file": p.files()[len(p.files())-1], "estimate": e}
 		if err != nil {
 			out["problem"] = err.Error() // the map can still be made, only its size is not known

@@ -121,12 +121,11 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 		return res, fmt.Errorf("nothing to write for this area")
 	}
 
-	part := path + ".part"
-	tmp, err := os.Create(path + ".tiles")
+	out, err := newTileFile(path)
 	if err != nil {
 		return res, err
 	}
-	defer func() { tmp.Close(); os.Remove(tmp.Name()); os.Remove(part) }()
+	defer out.close()
 
 	// tiles are packed in parallel and written in order
 	type packed struct {
@@ -154,35 +153,15 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 			}()
 		}
 	}()
-	type place struct{ off, n uint64 }
-	known := map[[32]byte]place{} // equal tiles, e.g. forest or water only, are stored once
-	var entries []entry
-	var end uint64
-	contents := 0
-	w := bufio.NewWriterSize(tmp, 1<<20)
 	i := 0
 	for c := range queue {
 		p := <-c
 		if p.err != nil {
 			return res, p.err
 		}
-		h := sha256.Sum256(p.b)
-		at, ok := known[h]
-		if !ok {
-			at = place{end, uint64(len(p.b))}
-			known[h] = at
-			if _, err := w.Write(p.b); err != nil {
-				return res, err
-			}
-			end += uint64(len(p.b))
-			contents++
+		if err := out.add(ids[i], p.b); err != nil {
+			return res, err
 		}
-		if n := len(entries); n > 0 && entries[n-1].off == at.off && entries[n-1].id+uint64(entries[n-1].run) == ids[i] {
-			entries[n-1].run++
-		} else {
-			entries = append(entries, entry{ids[i], at.off, uint32(at.n), 1})
-		}
-		res.largest = max(res.largest, len(p.b))
 		if i++; i%256 == 0 || i == len(ids) {
 			advance("joining", int64(i), int64(len(ids)))
 		}
@@ -190,26 +169,79 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 	if ctx.Err() != nil {
 		return res, ctx.Err()
 	}
-	if err := w.Flush(); err != nil {
+	return out.finish(meta, area.Bound(), typeMvt, compressGzip)
+}
+
+// tileFile writes a PMTiles file: first the tiles into a temporary file, then the directories and the tiles into the final one.
+type tileFile struct {
+	path     string
+	tmp      *os.File
+	w        *bufio.Writer
+	known    map[[32]byte][2]uint64 // equal tiles, e.g. forest or water only, are stored once: place and length
+	entries  []entry
+	end      uint64
+	contents int
+	last     uint64
+	res      result
+}
+
+func newTileFile(path string) (*tileFile, error) {
+	tmp, err := os.Create(path + ".tiles")
+	if err != nil {
+		return nil, err
+	}
+	return &tileFile{path: path, tmp: tmp, w: bufio.NewWriterSize(tmp, 1<<20), known: map[[32]byte][2]uint64{}}, nil
+}
+
+func (t *tileFile) close() {
+	t.tmp.Close()
+	os.Remove(t.tmp.Name())
+	os.Remove(t.path + ".part")
+}
+
+// add writes a tile. The tiles have to come in the order of their numbers.
+func (t *tileFile) add(id uint64, b []byte) error {
+	h := sha256.Sum256(b)
+	at, ok := t.known[h]
+	if !ok {
+		at = [2]uint64{t.end, uint64(len(b))}
+		t.known[h] = at
+		if _, err := t.w.Write(b); err != nil {
+			return err
+		}
+		t.end += uint64(len(b))
+		t.contents++
+	}
+	if n := len(t.entries); n > 0 && t.entries[n-1].off == at[0] && t.entries[n-1].id+uint64(t.entries[n-1].run) == id {
+		t.entries[n-1].run++
+	} else {
+		t.entries = append(t.entries, entry{id, at[0], uint32(at[1]), 1})
+	}
+	t.last = id
+	t.res.tiles++
+	t.res.largest = max(t.res.largest, len(b))
+	return nil
+}
+
+func (t *tileFile) finish(meta map[string]any, bd orb.Bound, tileType, compression uint8) (res result, err error) {
+	res = t.res
+	if err := t.w.Flush(); err != nil {
 		return res, err
 	}
-	res.tiles = len(ids)
-
-	root, leaves := directories(entries)
+	root, leaves := directories(t.entries)
 	mb, err := json.Marshal(meta)
 	if err != nil {
 		return res, err
 	}
 	mb = squeeze(mb)
-	zmin, _, _ := tileZXY(ids[0])
-	zmax, _, _ := tileZXY(ids[len(ids)-1])
-	bd := area.Bound()
+	zmin, _, _ := tileZXY(t.entries[0].id)
+	zmax, _, _ := tileZXY(t.last)
 	e7 := func(v float64) int32 { return int32(math.Round(v * 1e7)) }
 	h := header{
 		RootOffset: headerSize, RootLength: uint64(len(root)), MetaLength: uint64(len(mb)),
-		LeavesLength: uint64(len(leaves)), DataLength: end,
-		Addressed: uint64(len(ids)), Entries: uint64(len(entries)), Contents: uint64(contents),
-		Clustered: 1, Internal: compressGzip, TileComp: compressGzip, TileType: typeMvt,
+		LeavesLength: uint64(len(leaves)), DataLength: t.end,
+		Addressed: uint64(res.tiles), Entries: uint64(len(t.entries)), Contents: uint64(t.contents),
+		Clustered: 1, Internal: compressGzip, TileComp: compression, TileType: tileType,
 		MinZoom: uint8(zmin), MaxZoom: uint8(zmax), CenterZoom: uint8(min(zmax, max(zmin, 11))),
 		West: e7(bd.Min[0]), South: e7(bd.Min[1]), East: e7(bd.Max[0]), North: e7(bd.Max[1]),
 		CenterLon: e7(bd.Center()[0]), CenterLat: e7(bd.Center()[1]),
@@ -218,15 +250,16 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 	h.LeavesOffset = h.MetaOffset + h.MetaLength
 	h.DataOffset = h.LeavesOffset + h.LeavesLength
 
+	part := t.path + ".part"
 	f, err := os.Create(part)
 	if err != nil {
 		return res, err
 	}
 	defer f.Close()
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+	if _, err := t.tmp.Seek(0, io.SeekStart); err != nil {
 		return res, err
 	}
-	if res.size, err = io.Copy(f, io.MultiReader(bytes.NewReader(h.encode()), bytes.NewReader(root), bytes.NewReader(mb), bytes.NewReader(leaves), tmp)); err != nil {
+	if res.size, err = io.Copy(f, io.MultiReader(bytes.NewReader(h.encode()), bytes.NewReader(root), bytes.NewReader(mb), bytes.NewReader(leaves), t.tmp)); err != nil {
 		return res, err
 	}
 	if err := f.Sync(); err != nil {
@@ -235,7 +268,7 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 	if err := f.Close(); err != nil {
 		return res, err
 	}
-	return res, os.Rename(part, path)
+	return res, os.Rename(part, t.path)
 }
 
 // pack puts the layers of one tile together. Layers of a vector tile can simply follow each other.

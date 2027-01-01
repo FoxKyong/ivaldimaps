@@ -430,6 +430,8 @@ func TestExamples(t *testing.T) {
 			_, err = parse(f[1:])
 		case "garmin":
 			_, err = parseGarmin(f[1:])
+		case "meshtastic":
+			_, err = parseMeshtastic(f[1:])
 		case "view":
 			_, err = parseView(f[1:])
 		case "regions":
@@ -441,7 +443,7 @@ func TestExamples(t *testing.T) {
 		}
 		n++
 	}
-	if n != 11 {
+	if n != 12 {
 		t.Errorf("%d examples", n)
 	}
 }

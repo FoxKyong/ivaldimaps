@@ -23,6 +23,7 @@ const (
 	compressNone = 1
 	compressGzip = 2
 	typeMvt      = 1
+	typePng      = 2
 	typeWebp     = 4
 )
 

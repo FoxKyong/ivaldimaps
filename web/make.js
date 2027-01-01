@@ -29,7 +29,8 @@ $('folder').value = setup.folder;
 const form = $('form');
 const chosen = { region: null, box: null }; // region: a feature; box: [west, south, east, north]
 const byRegion = () => form.elements.area.value === 'region';
-const garmin = () => form.elements.format.value === 'garmin';
+const format = () => form.elements.format.value;
+const garmin = () => format() === 'garmin';
 let ownName = false, ownThin = false; // typed or switched by the user, so do not change it
 
 const boxes = {};
@@ -47,7 +48,7 @@ $('layers').after(make('p', 'Roads, water, forests, places and summits are alway
 function wish() {
 	return {
 		region: byRegion() ? chosen.region.properties.id : '', bbox: byRegion() ? [0, 0, 0, 0] : chosen.box,
-		name: $('name').value, folder: $('folder').value, garmin: garmin(), style: $('style').value,
+		name: $('name').value, folder: $('folder').value, format: format(), pictures: Number($('pictures').value), style: $('style').value,
 		contours: boxes.contours.checked, hiking: boxes.hiking.checked, step: Number($('step').value), maxzoom: Number($('maxzoom').value),
 		without: groups.filter((g) => g.part && !boxes[g.id].checked && !(g.id === 'addresses' && !boxes.buildings.checked)).map((g) => g.part),
 		thin: $('thin').checked, refresh: $('refresh').checked && !$('refresh-line').hidden, replace: false,
@@ -60,9 +61,12 @@ function arrange() {
 	$('by-region').hidden = !byRegion();
 	$('by-bbox').hidden = byRegion();
 	$('style-line').hidden = !garmin();
-	$('format-note').textContent = garmin()
-		? 'For handhelds and watches, a file .img. The PMTiles map it is made from stays next to it, to look at it here.'
-		: 'For programs such as GNSS Info.';
+	$('pictures-line').hidden = format() !== 'meshtastic';
+	$('format-note').textContent = {
+		pmtiles: 'For programs such as GNSS Info.',
+		garmin: 'For handhelds and watches, a file .img. The PMTiles map it is made from stays next to it, to look at it here.',
+		meshtastic: 'For devices with a colour display and a memory card, firmware 2.8.1 or newer. The map is in a folder maps, copy it to the card. The PMTiles map it is made from stays, to look at it here.',
+	}[format()];
 	if (!ownThin) $('thin').checked = garmin();
 	if (!ownName) $('name').value = defaultName();
 	if (boxes.addresses.disabled === boxes.buildings.checked) { // house numbers belong to the buildings
@@ -105,7 +109,7 @@ async function check() {
 		if (a.problem) estimateText(`${km2} km². The size is not known: ${a.problem}`, true);
 		else if (!e.map) estimateText(`${km2} km². This is very large: hundreds of gigabytes may be loaded. Choose a smaller area.`, true);
 		else if (a.shortage) estimateText(`${km2} km². ${a.shortage}`, true);
-		else estimateText(`${km2} km², the ${garmin() ? 'PMTiles ' : ''}map will have ${wish().without.length ? 'up to about' : 'about'} ${bytes(e.map)}. To load: ${bytes(e.load)}.`);
+		else estimateText(`${km2} km², the ${format() === 'pmtiles' ? '' : 'PMTiles '}map will have ${wish().without.length ? 'up to about' : 'about'} ${bytes(e.map)}${e.pictures ? `, the one for Meshtastic about ${bytes(e.pictures)}` : ''}. To load: ${bytes(e.load)}.`);
 	} catch (err) {
 		if (err.name === 'AbortError') return;
 		estimateText(err.message, true);
@@ -175,7 +179,7 @@ tellWork();
 function fileRow(m) {
 	const row = make('li', '', 'file');
 	row.append(make('span', m.name), make('small', `${m.size}, ${m.time}`));
-	if (!m.garmin) {
+	if (m.view) {
 		const a = make('a', 'Look at it');
 		Object.assign(a, { href: `${base}map/${m.id}/`, target: 'ivaldi-map' }); // one tab for all: browsers allow only a few connections
 		row.append(a);
@@ -220,6 +224,7 @@ const steps = [ // title, then the parts of the work with their share of the bar
 	{ id: 'hiking', title: 'Hiking routes', parts: [['osm', 'loading OpenStreetMap data', 0.5], ['hiking', 'searching', 0.5]] },
 	{ id: 'joining', title: 'Joining', parts: [['joining', '', 1]] },
 	{ id: 'garmin', title: 'Garmin map', parts: [['garmin', 'converting', 1]] },
+	{ id: 'meshtastic', title: 'Map for Meshtastic', parts: [['meshtastic', 'drawing', 1]] },
 ];
 
 function show() {
@@ -239,7 +244,7 @@ function show() {
 	$('work-note').textContent = job.running ? `${time}. You can close this page, the map will be finished.` : good ? `Made in ${time}.` : job.error;
 	$('work-note').className = job.error ? 'bad' : 'note';
 
-	const wanted = steps.filter((t) => job[t.id] !== false); // contours, hiking and garmin are told by the job
+	const wanted = steps.filter((t) => job[t.id] !== false); // contours, hiking and the formats are told by the job
 	const started = (t) => t.parts.some(([n]) => job.steps[n]);
 	const key = job.id + '/' + wanted.length;
 	if (rows !== key) {
@@ -255,7 +260,7 @@ function show() {
 	}
 	wanted.forEach((t, i) => {
 		const li = $('steps').children[i], note = li.querySelector('small'), bar = li.querySelector('progress');
-		const later = wanted.slice(i + 1).some((l) => (l.id === 'joining' || l.id === 'garmin') && started(l));
+		const later = wanted.slice(i + 1).some((l) => (l.id === 'joining' || l.id === 'garmin' || l.id === 'meshtastic') && started(l));
 		let value = 0, text = '';
 		for (const [n, what, share] of t.parts) {
 			const p = job.steps[n];
@@ -275,6 +280,7 @@ function show() {
 		const ul = make('ul');
 		ul.append(...job.files.map(fileRow));
 		$('result').append(ul);
+		if (job.meshtastic) $('result').append(make('p', 'Copy the folder maps to the memory card. On the device, a long press on the map button shows the list of maps.', 'note'));
 		if (setup.screen) {
 			const b = make('button', 'Show in the folder');
 			b.type = 'button';

@@ -1,8 +1,8 @@
 # ivaldimaps
 
 Offline vector maps for small devices, made on your own computer: choose a
-region or a rectangle and get one file, [PMTiles](https://docs.protomaps.com/pmtiles/)
-or a Garmin map (`.img`), with up to three parts:
+region or a rectangle and get one file, [PMTiles](https://docs.protomaps.com/pmtiles/),
+a Garmin map (`.img`) or a map for Meshtastic devices, with up to three parts:
 
 - **base** – roads, paths, water, forests, buildings, places and peaks,
 - **contours** – contour lines, 10 m apart by default,
@@ -28,10 +28,10 @@ on an M5Stack CardputerZero, a 320x170 screen.
 
 Those that draw vector PMTiles with the layers of the Protomaps basemap. Contour
 lines and hiking routes are two more layers, see [Tiles](#tiles); a program that
-does not know them leaves them out. Tested with GNSS Info 1.3. Programs that need
-maps made of pictures, or another file format, cannot use them.
+does not know them leaves them out. Tested with GNSS Info 1.3.
 
-For Garmin devices there is a separate output, see [Garmin](#garmin).
+For other devices a finished map is converted, see [Garmin](#garmin) and
+[Meshtastic](#meshtastic).
 
 ## Install
 
@@ -65,7 +65,7 @@ Start `ivaldi` without a command, or with a double click. The window opens in yo
 browser:
 
 1. Choose a region by its name or with a click on the map, or draw a rectangle.
-2. Choose the format, PMTiles or Garmin, and what the map contains. The window tells how
+2. Choose the format, PMTiles, Garmin or Meshtastic, and what the map contains. The window tells how
    large the map will be, and how much has to be loaded for it.
 3. Make the map, and look at it when it is ready.
 
@@ -75,8 +75,8 @@ nothing can be written there, or the program is in a folder for programs only, i
 `ivaldimaps` in your home folder. The window shows the free space and tells when it will
 not be enough. Both folders, for maps and for downloads, can be changed there and are
 remembered; a button deletes the downloads, see [Working folder](#working-folder). For a
-Garmin device there are two files: the map for the device (`.img`), and the PMTiles map it
-is made from, which can be looked at. The window also shows the same choices as a command.
+Garmin or Meshtastic device there are two files: the map for the device, and the PMTiles
+map it is made from, which can be looked at. The window also shows the same choices as a command.
 
 Like the viewer, the window comes from `ivaldi` itself, and other computers cannot reach
 it. The map behind the choices is loaded from the server of the base map, and only once:
@@ -175,8 +175,8 @@ reach it. `ivaldi` ends when the page is closed, or with Ctrl+C.
 On a computer without a desktop, over ssh for example, `ivaldi` prints the address and
 how to open it from your own computer. `--port N` chooses the port, `--no-browser` only
 prints the address. Tried in Firefox and Chromium on Linux. The browser needs WebGL, which means graphics acceleration in most
-of them. Maps for Garmin devices (`.img`) cannot be shown, look at the PMTiles map they
-are made from.
+of them. Maps for Garmin and Meshtastic devices cannot be shown, look at the PMTiles map
+they are made from.
 
 ## Garmin
 
@@ -229,6 +229,41 @@ The writer follows the descriptions of the format by
 [Herbert Oppmann](https://www.memotech.franken.de/FileFormats/). ivaldimaps is not
 connected with Garmin.
 
+## Meshtastic
+
+```sh
+ivaldi meshtastic liberecky.pmtiles     # from a finished map, no internet needed
+```
+
+This is for Meshtastic devices with a colour display and a memory card, on which the
+firmware has the graphical interface (MUI), version 2.8.1 or newer. Tried on a **LilyGo
+T-Deck Plus** with firmware 2.8.3; reports from other devices are welcome.
+
+<img src="docs/images/meshtastic.png" width="640" alt="Four parts of maps in the size of the display, 320x240: mountains at zoom 12, 13 and 14, a city at zoom 15">
+
+These devices show pictures only, so `ivaldi` draws the map itself: roads, paths, water,
+forests, buildings, names, summits, contour lines and the hiking routes in the colours of
+their marks. All pictures are in one file, `maps/liberecky/liberecky.pmtiles`. Copy the
+folder `maps` to the memory card, next to maps that may be there already. On the device, a
+long press on the map button shows the list of maps.
+
+| Option | Meaning |
+|---|---|
+| `-o FOLDER` | where to write the folder `maps`, for example the memory card; default the folder of the map |
+| `--name NAME` | name of the map on the device, up to 19 letters, default the file name |
+| `--maxzoom 8-17` | most detailed zoom, default 15; up to two more than the PMTiles map has |
+| `--without LIST`, `--thin-paths on\|off` | as for `ivaldi build`, all paths stay by default |
+
+Pictures need more space than the map they are made from, and every further zoom about
+three times as much:
+
+| Area | PMTiles | up to zoom 14 | up to zoom 15 | Time |
+|---|---|---|---|---|
+| Olomouc region | 89 MB | 73 MB | 198 MB | 30 s |
+
+Cards formatted as FAT32 cannot hold files over 4 GB. Names in letters other than Latin,
+Greek and Cyrillic are left out. ivaldimaps is not connected with Meshtastic.
+
 ## Build
 
 [Go](https://go.dev) 1.26 or newer is needed:
@@ -272,7 +307,8 @@ from tile.openstreetmap.org.
 on, changed or not, passes on its source under the same terms. This does not
 apply to the maps made with it, see the table above for those.
 
-The libraries in the program, [MapLibre GL JS](https://maplibre.org) for the viewer among
+The font for Meshtastic maps is [Noto Sans](https://notofonts.github.io), under the SIL Open
+Font License. The libraries in the program, [MapLibre GL JS](https://maplibre.org) for the viewer among
 them, are under the MIT, ISC, BSD and Apache 2.0 licences, their texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) and `ivaldi
 licences` prints them.
 

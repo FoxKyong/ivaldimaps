@@ -125,7 +125,7 @@ func TestGuiFolders(t *testing.T) {
 	if f := g.chosen(); f.Work != dir || f.Maps != g.start {
 		t.Error(f)
 	}
-	w := wish{Region: "x", Name: "a", Folder: g.start, Style: "standard", Step: 10, MaxZoom: 15}
+	w := wish{Region: "x", Name: "a", Folder: g.start, Format: "pmtiles", Style: "standard", Step: 10, MaxZoom: 15}
 	if p, err := g.plan(w); err != nil || p.build.work != dir || !strings.Contains(p.commands[0], "--work-dir") {
 		t.Error(p, err)
 	}

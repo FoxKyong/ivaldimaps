@@ -21,7 +21,7 @@ import (
 
 func TestWish(t *testing.T) {
 	dir := t.TempDir()
-	w := wish{Region: "liberecky", Name: "liberecky", Folder: dir, Style: "standard", Contours: true, Hiking: true, Step: 10, MaxZoom: 15}
+	w := wish{Region: "liberecky", Name: "liberecky", Folder: dir, Format: "pmtiles", Style: "standard", Contours: true, Hiking: true, Step: 10, MaxZoom: 15}
 	p, err := w.plan()
 	if err != nil || len(p.commands) != 1 || p.garmin != nil || p.build.region != "liberecky" || p.build.out != filepath.Join(dir, "liberecky.pmtiles") ||
 		!p.build.contours || !p.build.hiking || p.build.want.thin || p.build.force {
@@ -30,7 +30,7 @@ func TestWish(t *testing.T) {
 	if want := "ivaldi build --region liberecky -o " + filepath.Join(dir, "liberecky.pmtiles"); p.commands[0] != want {
 		t.Errorf("%s, want %s", p.commands[0], want)
 	}
-	w = wish{Bbox: [4]float64{-5.5, 50, -5.25, 50.5}, Name: `It's: "A/B"`, Folder: dir, Garmin: true, Style: "contrast", Step: 20, MaxZoom: 14, Contours: true,
+	w = wish{Bbox: [4]float64{-5.5, 50, -5.25, 50.5}, Name: `It's: "A/B"`, Folder: dir, Format: "garmin", Style: "contrast", Step: 20, MaxZoom: 14, Contours: true,
 		Without: []string{"buildings", "service"}, Replace: true}
 	p, err = w.plan()
 	if err != nil || p.build.bbox != "-5.5,50,-5.25,50.5" || p.build.hiking || !p.build.contours || p.build.step != 20 || p.build.maxzoom != 14 || !p.build.force || p.build.name != w.Name ||
@@ -48,6 +48,15 @@ func TestWish(t *testing.T) {
 		if _, err := b.plan(); err == nil {
 			t.Error("accepted:", b)
 		}
+	}
+	m := wish{Region: "x", Name: "moravskoslezsky-kraj", Folder: dir, Format: "meshtastic", Pictures: 16, Step: 10, MaxZoom: 15}
+	if p, err = m.plan(); err != nil || p.meshtastic == nil || p.meshtastic.in != p.build.out || p.meshtastic.maxzoom != 16 || p.meshtastic.want.thin ||
+		p.files()[1] != filepath.Join(dir, "maps", "moravskoslezsky-kra", "moravskoslezsky-kra.pmtiles") || len(p.commands) != 2 {
+		t.Error(p, p.meshtastic, err)
+	}
+	m.MaxZoom = 13
+	if _, err := m.plan(); err == nil {
+		t.Error("pictures without data were accepted")
 	}
 	for in, want := range map[string]string{"a": "a", "../../etc/x": "etc-x", "con": "map con", "COM1.x": "map COM1.x", " Žďár 2. ": "Žďár 2", "a\nb\x00": "ab", "": "",
 		strings.Repeat("ž", 200): strings.Repeat("ž", 80)} {
@@ -123,7 +132,7 @@ func TestGuiMakesMaps(t *testing.T) {
 			return ctx.Err()
 		}
 	})
-	w := wish{Region: "x", Name: "a", Folder: dir, Style: "standard", Step: 10, MaxZoom: 15}
+	w := wish{Region: "x", Name: "a", Folder: dir, Format: "pmtiles", Style: "standard", Step: 10, MaxZoom: 15}
 	if c, s := g.post("make", w); c != 200 {
 		t.Fatal(c, s)
 	}
@@ -163,7 +172,7 @@ func TestGuiMakesMaps(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "b.IMG"), nil, 0o644)
 	os.WriteFile(filepath.Join(dir, "c.txt"), nil, 0o644)
 	list, err := g.maps(dir)
-	if err != nil || len(list) != 2 || !slices.ContainsFunc(list, func(m mapFile) bool { return m.Name == "b.IMG" && m.Garmin }) {
+	if err != nil || len(list) != 2 || !slices.ContainsFunc(list, func(m mapFile) bool { return m.Name == "b.IMG" && !m.View }) {
 		t.Error(list, err)
 	}
 	if list, err = g.maps(filepath.Join(dir, "none")); err != nil || len(list) != 0 {
@@ -191,7 +200,7 @@ func TestGuiFinishesFirst(t *testing.T) {
 		t.Fatal("the page was not told:", what)
 	}
 	told(`"id":0`)
-	g.post("make", wish{Region: "x", Name: "a", Folder: t.TempDir(), Style: "standard", Step: 10, MaxZoom: 15})
+	g.post("make", wish{Region: "x", Name: "a", Folder: t.TempDir(), Format: "pmtiles", Style: "standard", Step: 10, MaxZoom: 15})
 	told(`"running":true`)
 	g.post("bye", nil)
 	cancel()

@@ -39,11 +39,18 @@
 				<div class="choice">
 					<label><input type="radio" name="format" value="pmtiles" checked><span>PMTiles</span></label>
 					<label><input type="radio" name="format" value="garmin"><span>Garmin</span></label>
+					<label><input type="radio" name="format" value="meshtastic"><span>Meshtastic</span></label>
 				</div>
 				<p class="note" id="format-note"></p>
 				<label class="line" id="style-line" hidden>Look <select id="style">
 					<option value="standard">Standard</option>
 					<option value="contrast">Stronger roads, for watches</option>
+				</select></label>
+				<label class="line" id="pictures-line" hidden>Pictures up to zoom <select id="pictures">
+					<option value="13">13 – hills and villages</option>
+					<option value="14">14 – paths</option>
+					<option value="15" selected>15 – streets</option>
+					<option value="16">16 – houses, very large</option>
 				</select></label>
 			</fieldset>
 			<fieldset>
