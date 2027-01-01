@@ -23,3 +23,7 @@ func openBrowser(url string) error {
 	go c.Wait()
 	return nil
 }
+
+func openFolder(path string) error { return openBrowser(path) } // the same programs open folders
+
+func hideConsole() {}

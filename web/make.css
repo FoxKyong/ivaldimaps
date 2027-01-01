@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#side { z-index: 3; background: light-dark(#fff, #20242a); width: 340px; top: 10px; bottom: 10px; max-height: none; }
+#body { flex: 1; padding: 12px; }
+h1 { margin: 0 0 12px; font-size: 18px; }
+h2 { margin: 0 0 6px; font-size: 14px; }
+form fieldset { margin-bottom: 16px; min-width: 0; }
+input:not([type=checkbox], [type=radio]), select {
+	font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--edge); border-radius: 6px; padding: 5px 8px; min-width: 0;
+}
+select option { color: #1d2329; background: #fff; }
+#search, .field input { width: 100%; }
+.choice { display: flex; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+.choice label { flex: 1; position: relative; text-align: center; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.choice span { display: block; padding: 5px 8px; }
+.choice :checked + span { background: var(--accent); color: light-dark(#fff, #10151b); }
+.choice :focus-visible + span { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 6px; }
+#hint { margin: 6px 0 0; }
+#regions { max-height: 190px; overflow-y: auto; margin: 6px 0 0; }
+#regions label { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; cursor: pointer; }
+#regions small { color: var(--soft); margin-left: auto; text-align: right; }
+#regions input, .check input { margin: 0; accent-color: var(--accent); }
+#edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#edges label { display: flex; flex-direction: column; color: var(--soft); font-size: 13px; }
+#edges label:first-child, #edges label:last-child { grid-column: 1 / 3; justify-self: center; width: 50%; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.check { justify-content: start; cursor: pointer; }
+.field { display: block; margin-bottom: 8px; color: var(--soft); font-size: 13px; }
+.field input { font-size: 14px; }
+#work-info, #work-places { overflow-wrap: anywhere; white-space: pre-line; }
+#work-info { margin-bottom: 8px; }
+#clear-ask { flex-wrap: wrap; margin-bottom: 8px; }
+#clear-ask span { flex: 1 1 100%; }
+[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#layers small { white-space: normal; }
+footer { border-top: 1px solid var(--edge); padding: 10px 12px 12px; }
+footer p { margin: 0 0 8px; }
+footer button { width: 100%; }
+footer .row { margin-bottom: 8px; flex-wrap: wrap; }
+footer .row span { flex: 1 1 100%; }
+footer .row button { flex: 1; }
+.main { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #10151b); font-weight: 600; padding: 7px 10px; }
+.main:hover { color: light-dark(#fff, #10151b); filter: brightness(1.1); }
+button:disabled { opacity: .45; cursor: default; filter: none; }
+.bad { color: light-dark(#a31515, #ff9d95); }
+pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+#steps { list-style: none; margin: 0 0 12px; padding: 0; }
+#steps li { padding: 6px 0; }
+#steps .head { display: flex; justify-content: space-between; gap: 8px; }
+#steps small { color: var(--soft); }
+#steps .waiting { color: var(--soft); }
+progress { width: 100%; height: 6px; display: block; margin-top: 4px; appearance: none; border: 0; border-radius: 3px; background: var(--edge); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--edge); }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+#result { margin-bottom: 12px; }
+#finished { margin-top: 16px; border-top: 1px solid var(--edge); padding-top: 12px; }
+.file { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; padding: 5px 0; }
+.file span { overflow-wrap: anywhere; }
+.file small { color: var(--soft); grid-column: 1; }
+.file a { grid-column: 2; grid-row: 1 / 3; color: var(--accent); }
+.corner { width: 16px; height: 16px; background: #fff; border: 3px solid #0b57b0; border-radius: 50%; }
+#map.drawing canvas { cursor: crosshair; }
+@media (max-width: 640px) {
+	#map { bottom: 60%; }
+	#side { left: 0; right: 0; width: auto; top: auto; bottom: 0; max-height: 60%; height: 60%; border-radius: 8px 8px 0 0; }
+}

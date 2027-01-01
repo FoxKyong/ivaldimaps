@@ -66,6 +66,7 @@ func (r *remote) read(ctx context.Context, off, n uint64) (b []byte, err error) 
 // fetch loads the wanted tiles of a large remote PMTiles file into the store and returns its header and metadata.
 func fetch(ctx context.Context, what, url string, ids []uint64, out *store) (h header, meta map[string]any, err error) {
 	r := &remote{url: url}
+	advance(what, 0, 1) // the size is not known yet
 	first, err := r.read(ctx, 0, rootLimit)
 	if err != nil {
 		return
@@ -92,7 +93,7 @@ func fetch(ctx context.Context, what, url string, ids []uint64, out *store) (h h
 	for _, s := range parts {
 		total += s.n
 	}
-	p := &progress{name: what, total: int64(total), last: time.Now()}
+	p := &progress{step: what, name: what, total: int64(total), last: time.Now()}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(6)
 	for _, s := range parts {

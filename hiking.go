@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/paulmach/osm"
 	"github.com/paulmach/osm/osmpbf"
@@ -68,7 +69,7 @@ func wayMarks(routes []route) []route {
 	return out
 }
 
-func scan(ctx context.Context, path string, jobs int, set func(*osmpbf.Scanner), each func(osm.Object)) error {
+func scan(ctx context.Context, path string, jobs int, tell func(done, total int64), set func(*osmpbf.Scanner), each func(osm.Object)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -77,7 +78,16 @@ func scan(ctx context.Context, path string, jobs int, set func(*osmpbf.Scanner),
 	s := osmpbf.New(ctx, f, jobs)
 	defer s.Close()
 	set(s)
+	var length int64
+	if st, err := f.Stat(); err == nil {
+		length = st.Size()
+	}
+	told := time.Now()
 	for s.Scan() {
+		if time.Since(told) > 200*time.Millisecond {
+			told = time.Now()
+			tell(s.FullyScannedBytes(), length)
+		}
 		each(s.Object())
 	}
 	return s.Err()
@@ -170,11 +180,17 @@ func touched(ln line) map[[2]int]struct{} {
 
 // makeHiking fills the store; returns the number of route relations in the data and of ways written.
 func makeHiking(ctx context.Context, files []string, maxzoom, jobs int, want cover, out *store) (routes, ways int, err error) {
+	pass, passes := int64(0), int64(3*len(files))
+	tell := func() func(done, total int64) {
+		n := pass
+		pass++
+		return func(done, total int64) { advance("hiking", (1000*n)+1000*done/max(total, 1), 1000*passes) }
+	}
 	// Extracts of neighbouring regions overlap: every relation, way and node counts once.
 	seen := map[osm.RelationID]bool{}
 	byWay := map[osm.WayID][]route{}
 	for _, f := range files {
-		err := scan(ctx, f, jobs, func(s *osmpbf.Scanner) { s.SkipNodes, s.SkipWays = true, true }, func(o osm.Object) {
+		err := scan(ctx, f, jobs, tell(), func(s *osmpbf.Scanner) { s.SkipNodes, s.SkipWays = true, true }, func(o osm.Object) {
 			r := o.(*osm.Relation)
 			if k := r.Tags.Find("route"); (k != "hiking" && k != "foot") || r.Tags.Find("type") != "route" || seen[r.ID] {
 				return
@@ -198,7 +214,7 @@ func makeHiking(ctx context.Context, files []string, maxzoom, jobs int, want cov
 	var trails []trail
 	var need []osm.NodeID
 	for _, f := range files {
-		err := scan(ctx, f, jobs, func(s *osmpbf.Scanner) { s.SkipNodes, s.SkipRelations = true, true }, func(o osm.Object) {
+		err := scan(ctx, f, jobs, tell(), func(s *osmpbf.Scanner) { s.SkipNodes, s.SkipRelations = true, true }, func(o osm.Object) {
 			w := o.(*osm.Way)
 			r, ok := byWay[w.ID]
 			if !ok || len(w.Nodes) < 2 {
@@ -220,7 +236,7 @@ func makeHiking(ctx context.Context, files []string, maxzoom, jobs int, want cov
 		pos[i].x = math.NaN()
 	}
 	for _, f := range files {
-		err := scan(ctx, f, jobs, func(s *osmpbf.Scanner) {
+		err := scan(ctx, f, jobs, tell(), func(s *osmpbf.Scanner) {
 			s.SkipWays, s.SkipRelations = true, true
 			s.FilterNode = func(n *osm.Node) bool { _, ok := slices.BinarySearch(need, n.ID); return ok }
 		}, func(o osm.Object) {

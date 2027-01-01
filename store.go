@@ -183,7 +183,9 @@ func writeMap(ctx context.Context, path string, base *store, stores []*store, me
 			entries = append(entries, entry{ids[i], at.off, uint32(at.n), 1})
 		}
 		res.largest = max(res.largest, len(p.b))
-		i++
+		if i++; i%256 == 0 || i == len(ids) {
+			advance("joining", int64(i), int64(len(ids)))
+		}
 	}
 	if ctx.Err() != nil {
 		return res, ctx.Err()

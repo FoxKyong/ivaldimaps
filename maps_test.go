@@ -441,7 +441,7 @@ func TestExamples(t *testing.T) {
 		}
 		n++
 	}
-	if n != 10 {
+	if n != 11 {
 		t.Errorf("%d examples", n)
 	}
 }

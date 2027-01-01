@@ -180,7 +180,7 @@ func download(ctx context.Context, url, sum, path string) error {
 			}
 			have = 0
 		}
-		p := &progress{name: filepath.Base(path), done: have, total: have + r.ContentLength, last: time.Now()}
+		p := &progress{step: "osm", name: filepath.Base(path), done: have, total: have + r.ContentLength, last: time.Now()}
 		if _, err := io.Copy(f, io.TeeReader(r.Body, p)); err != nil {
 			return err
 		}
@@ -211,6 +211,7 @@ var errChecksum = errors.New("the checksum does not match")
 
 type progress struct {
 	mu          sync.Mutex
+	step        string // for the listener
 	name        string
 	done, total int64
 	last        time.Time
@@ -225,18 +226,23 @@ func (p *progress) add(n int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.done += n
+	advance(p.step, p.done, p.total)
 	if time.Since(p.last) > 10*time.Second && p.total > 0 {
 		p.last = time.Now()
 		say("  %s: %d %% of %s", p.name, 100*p.done/p.total, size(p.total))
 	}
 }
 
+func extractPath(cache string, r region) string {
+	return filepath.Join(cache, strings.ReplaceAll(r.id, "/", "_")+".osm.pbf")
+}
+
 // osmExtract: the cached extract is used again; Geofabrik makes a new one every day.
 func osmExtract(ctx context.Context, cache string, r region, refresh bool) (string, error) {
-	path := filepath.Join(cache, strings.ReplaceAll(r.id, "/", "_")+".osm.pbf")
+	path := extractPath(cache, r)
 	err := locked(path, func() error {
 		if st, err := os.Stat(path); err == nil && !refresh {
-			say("hiking: %s from the cache, %.0f days old (--refresh loads a new one)", r.id, time.Since(st.ModTime()).Hours()/24)
+			say("hiking: %s is in the working folder, %.0f days old (--refresh loads a new one)", r.id, time.Since(st.ModTime()).Hours()/24)
 			return nil
 		}
 		var err error

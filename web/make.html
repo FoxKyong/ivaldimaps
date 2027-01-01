@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ivaldi – make a map</title>
+<link rel="icon" href="web/icon.svg">
+<link rel="stylesheet" href="web/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="web/view.css">
+<link rel="stylesheet" href="web/make.css">
+<div id="map"></div>
+<aside id="side">
+	<div id="body">
+		<form id="form" autocomplete="off">
+			<h1>Make a map</h1>
+			<fieldset>
+				<legend>Area</legend>
+				<div class="choice">
+					<label><input type="radio" name="area" value="region" checked><span>Region</span></label>
+					<label><input type="radio" name="area" value="bbox"><span>Rectangle</span></label>
+				</div>
+				<div id="by-region">
+					<input id="search" type="search" placeholder="Name of a country or region" aria-label="Search regions">
+					<p class="note" id="hint">Type a name, or click a place on the map.</p>
+					<ul id="regions"></ul>
+				</div>
+				<div id="by-bbox" hidden>
+					<p class="row"><button id="draw" type="button" aria-pressed="false">Draw on the map</button><button id="visible" type="button">Visible part</button></p>
+					<div id="edges">
+						<label>North <input id="north" type="number" step="any" min="-85" max="85"></label>
+						<label>West <input id="west" type="number" step="any" min="-180" max="180"></label>
+						<label>East <input id="east" type="number" step="any" min="-180" max="180"></label>
+						<label>South <input id="south" type="number" step="any" min="-85" max="85"></label>
+					</div>
+				</div>
+			</fieldset>
+			<fieldset>
+				<legend>Format</legend>
+				<div class="choice">
+					<label><input type="radio" name="format" value="pmtiles" checked><span>PMTiles</span></label>
+					<label><input type="radio" name="format" value="garmin"><span>Garmin</span></label>
+				</div>
+				<p class="note" id="format-note"></p>
+				<label class="line" id="style-line" hidden>Look <select id="style">
+					<option value="standard">Standard</option>
+					<option value="contrast">Stronger roads, for watches</option>
+				</select></label>
+			</fieldset>
+			<fieldset>
+				<legend>What the map contains</legend>
+				<ul id="layers"></ul>
+				<label class="line">Metres between contour lines <select id="step"><option>5</option><option selected>10</option><option>20</option><option>25</option><option>50</option></select></label>
+				<label class="line">Detail <select id="maxzoom">
+					<option value="15">15 – everything</option>
+					<option value="14">14 – about half the size</option>
+					<option value="13">13 – overview</option>
+					<option value="12">12 – overview of a country</option>
+				</select></label>
+				<label class="line check"><input id="thin" type="checkbox"> Fewer paths in the overviews</label>
+			</fieldset>
+			<fieldset>
+				<legend>File and folders</legend>
+				<label class="field">Name <input id="name" type="text" maxlength="100"></label>
+				<label class="field">Folder for maps <input id="folder" type="text" spellcheck="false"></label>
+				<label class="field">Working folder, for downloads and temporary files <input id="work-folder" type="text" spellcheck="false"></label>
+				<p class="note" id="work-info"></p>
+				<p class="row" id="work-buttons"><button id="clear" type="button">Delete downloads</button><button id="home" type="button">Use the start folder</button></p>
+				<div class="row" id="clear-ask" hidden><span id="clear-text"></span><button id="clear-yes" type="button">Delete</button><button id="clear-no" type="button">Cancel</button></div>
+				<label class="line check" id="refresh-line" hidden><input id="refresh" type="checkbox"> <span id="refresh-text"></span></label>
+			</fieldset>
+			<details id="command"><summary>The same on the command line</summary><pre></pre></details>
+		</form>
+		<section id="work" hidden>
+			<h1 id="work-title"></h1>
+			<p id="work-note" class="note"></p>
+			<p id="work-places" class="note"></p>
+			<ol id="steps"></ol>
+			<div id="result"></div>
+			<details id="log"><summary>Messages</summary><pre></pre></details>
+		</section>
+		<section id="finished" hidden>
+			<h2>Maps in this folder</h2>
+			<ul id="maps"></ul>
+		</section>
+	</div>
+	<footer>
+		<p id="estimate" role="status">Choose an area.</p>
+		<div class="row" id="ask" hidden><span id="ask-text"></span><button id="replace" type="button">Replace</button><button id="keep" type="button">Cancel</button></div>
+		<button id="go" type="submit" form="form" class="main" disabled>Make the map</button>
+		<button id="stop" type="button" hidden>Stop</button>
+		<button id="again" type="button" class="main" hidden>Make another map</button>
+	</footer>
+</aside>
+<div id="message" role="alert" hidden></div>
+<script type="module" src="web/make.js"></script>
+</html>

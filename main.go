@@ -16,25 +16,18 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/paulmach/orb"
 	"golang.org/x/sync/errgroup"
 )
 
-const version = "1.2.0"
+const version = "1.3.0"
 
 //go:embed LICENSE
 var licence string
 
 //go:embed THIRD_PARTY_LICENSES.txt
 var libraryLicences string
-
-var start = time.Now()
-
-func say(format string, a ...any) {
-	fmt.Printf("[%6.1f s] %s\n", time.Since(start).Seconds(), fmt.Sprintf(format, a...))
-}
 
 func size(n int64) string {
 	switch {
@@ -50,6 +43,9 @@ func size(n int64) string {
 
 const usage = `ivaldi makes offline maps for small devices: one file with a base map, contour lines
 and hiking routes, as PMTiles or for Garmin devices.
+
+  ivaldi                           make maps in a window: it opens in the browser
+  ivaldi gui [options]             the same, with the options of view
 
   ivaldi regions                   all names for --region
   ivaldi regions TEXT              only those that match, e.g. ivaldi regions czech
@@ -72,8 +68,9 @@ Options of build:
   --name TEXT                      name stored in the map (default: the file name)
   --style NAME                     look of a map for Garmin devices, see below
   --jobs N                         processor cores to use (default all)
-  --refresh                        load OpenStreetMap data again even if they are in the cache
+  --refresh                        load OpenStreetMap data again even if they are in the working folder
   --force                          replace an existing file
+  --work-dir FOLDER                where to put downloads and temporary files, see below
 
 Options of garmin:
   -o FILE.img                      the file to write (default: the name of the map with .img)
@@ -84,9 +81,10 @@ Options of garmin:
                                    European, 1253 Greek, 1254 Turkish, 1257 Baltic (default: the best one)
   --without, --thin-paths, --jobs, --force   as above
 
-Options of view:
+Options of view and gui:
   --port N                         port on this computer (default: any free one)
   --no-browser                     only print the address
+  --work-dir FOLDER                only for gui: as above
 
 Parts for --without, e.g. --without buildings,service:
   buildings                        buildings and house numbers
@@ -96,7 +94,11 @@ Parts for --without, e.g. --without buildings,service:
   paths                            paths, footways, cycleways and stairs
   pois                             symbols of shops, stops and others; summits stay
 
-Downloads are kept in the cache folder: `
+Downloads and temporary files go to the folder ` + workName + ` in the folder where you are, or in the one
+given with --work-dir. Making a map needs about four times its size, half of it there and half next to
+the map. What was loaded for the hiking routes stays there for the next map. The folder can be deleted
+when no map is being made.
+`
 
 const examples = `
 Examples:
@@ -124,17 +126,20 @@ Examples:
   Make one with stronger roads, e.g. for a watch, under its own name:
     ivaldi build --region liberecky --style contrast --name "Liberec watch" -o watch.img
 
+  Make a map here, with the downloads on another disk:
+    ivaldi build --region liberecky --work-dir /mnt/big -o liberecky.pmtiles
+
   Convert a finished map for a Garmin device:
     ivaldi garmin liberecky.pmtiles
 `
 
 const buildExample = "\nexample: ivaldi build --region liberecky -o liberecky.pmtiles\nmore: ivaldi help"
 
-func help(cache string) { fmt.Print(usage, cache, "\n", examples) }
+func help() { fmt.Print(usage, examples) }
 
 type options struct {
 	region, bbox, file, out, layers, name string
-	style, without, thin                  string
+	style, without, thin, work            string
 	want                                  content
 	maxzoom, step, jobs                   int
 	refresh, force                        bool
@@ -155,6 +160,7 @@ func parse(args []string) (o options, err error) {
 	f.StringVar(&o.style, "style", "", "")
 	f.StringVar(&o.without, "without", "", "")
 	f.StringVar(&o.thin, "thin-paths", "", "")
+	f.StringVar(&o.work, "work-dir", "", "")
 	f.IntVar(&o.maxzoom, "maxzoom", 15, "")
 	f.IntVar(&o.step, "contour-step", 10, "")
 	f.IntVar(&o.jobs, "jobs", runtime.NumCPU(), "")
@@ -221,6 +227,26 @@ func parse(args []string) (o options, err error) {
 	return o, nil
 }
 
+func parseRegionsArgs(args []string) (text, work string, err error) {
+	f := flag.NewFlagSet("regions", flag.ContinueOnError)
+	f.SetOutput(discard{})
+	f.StringVar(&work, "work-dir", "", "")
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") { // the text may stand before the option
+		text, args = args[0], args[1:]
+	}
+	if err = f.Parse(args); err != nil {
+		return
+	}
+	rest := f.Args()
+	if text == "" && len(rest) > 0 {
+		text, rest = rest[0], rest[1:]
+	}
+	if len(rest) > 0 {
+		err = errors.New("usage: ivaldi regions [TEXT] [--work-dir FOLDER]")
+	}
+	return
+}
+
 func parseGarmin(args []string) (o garminOptions, err error) {
 	f := flag.NewFlagSet("garmin", flag.ContinueOnError)
 	f.SetOutput(discard{})
@@ -275,6 +301,7 @@ type discard struct{}
 
 func (discard) Write(b []byte) (int, error) { return len(b), nil }
 
+// build makes a map. cache is the folder for downloads and temporary files.
 func build(ctx context.Context, o options, cache string) error {
 	if _, err := os.Stat(o.out); err == nil && !o.force {
 		return fmt.Errorf("%s exists; use --force to replace it", o.out)
@@ -282,13 +309,20 @@ func build(ctx context.Context, o options, cache string) error {
 	if err := os.MkdirAll(filepath.Dir(o.out), 0o755); err != nil {
 		return err
 	}
+	release, err := useWork(cache)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if free, _ := space(cache); free > 0 {
+		say("working folder: %s, %s are free there", cache, size(free))
+	}
 	if o.contours && o.maxzoom < 11 {
 		o.contours = false
 		say("contours are left out: they start at zoom 11")
 	}
 	var area orb.MultiPolygon
 	var list, sources regions
-	var err error
 	if o.region != "" || o.hiking {
 		if list, err = loadRegions(ctx, cache); err != nil {
 			return err
@@ -315,13 +349,6 @@ func build(ctx context.Context, o options, cache string) error {
 	want, err := coverOf(area, o.maxzoom)
 	if err != nil {
 		return err
-	}
-	// a run that was killed could not clean up
-	old, _ := filepath.Glob(filepath.Join(cache, "work-*"))
-	for _, d := range old {
-		if st, err := os.Stat(d); err == nil && time.Since(st.ModTime()) > 48*time.Hour {
-			os.RemoveAll(d)
-		}
 	}
 	work, err := os.MkdirTemp(cache, "work-")
 	if err != nil {
@@ -352,6 +379,7 @@ func build(ctx context.Context, o options, cache string) error {
 	g, gctx := errgroup.WithContext(ctx)
 	if o.base {
 		g.Go(func() error {
+			advance("base", 0, 1)
 			key, err := newestBase(gctx)
 			if err != nil {
 				return err
@@ -453,21 +481,22 @@ func build(ctx context.Context, o options, cache string) error {
 }
 
 func run(args []string) error {
-	cache := os.Getenv("IVALDI_CACHE")
-	if cache == "" {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			return err
-		}
-		cache = filepath.Join(dir, "ivaldimaps")
-	}
 	cmd := ""
-	if len(args) > 0 {
+	given := len(args) > 0
+	if given {
 		cmd = args[0]
 	}
 	switch cmd {
-	case "", "help", "-h", "--help":
-		help(cache)
+	case "":
+		if hasScreen() {
+			hideConsole()
+			cmd, args = "gui", []string{"gui"}
+			break
+		}
+		help()
+		return nil
+	case "help", "-h", "--help":
+		help()
 		return nil
 	case "version", "--version":
 		fmt.Println("ivaldi", version, "(ivaldimaps)")
@@ -479,26 +508,47 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch cmd {
-	case "regions":
-		if len(args) > 2 {
-			return errors.New("usage: ivaldi regions [TEXT]")
+	case "gui":
+		o, err := parseGui(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			help()
+			return nil
 		}
-		if err := os.MkdirAll(cache, 0o755); err != nil {
+		if err != nil {
 			return err
 		}
+		return runGui(ctx, o, given || fromShell())
+	case "regions":
+		text, work, err := parseRegionsArgs(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			help()
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		cache, err := workFolder(work)
+		if err != nil {
+			return err
+		}
+		release, err := useWork(cache)
+		if err != nil {
+			return err
+		}
+		defer release()
 		list, err := loadRegions(ctx, cache)
 		if err != nil {
 			return err
 		}
-		if len(args) == 1 {
+		if text == "" {
 			list.tree(func(depth int, r region) {
 				fmt.Printf("%-44s %s\n", strings.Repeat("  ", depth)+r.id, r.name)
 			})
 			return nil
 		}
-		found := list.search(args[1])
+		found := list.search(text)
 		if len(found) == 0 {
-			return fmt.Errorf("no region matches '%s'", args[1])
+			return fmt.Errorf("no region matches '%s'", text)
 		}
 		for _, r := range found {
 			fmt.Printf("%-32s %s", r.id, r.name)
@@ -511,7 +561,7 @@ func run(args []string) error {
 	case "garmin":
 		o, err := parseGarmin(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
-			help(cache)
+			help()
 			return nil
 		}
 		if err == nil {
@@ -524,7 +574,7 @@ func run(args []string) error {
 	case "view":
 		o, err := parseView(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
-			help(cache)
+			help()
 			return nil
 		}
 		if err != nil {
@@ -534,20 +584,27 @@ func run(args []string) error {
 	case "build":
 		o, err := parse(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
-			help(cache)
+			help()
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(cache, 0o755); err != nil {
+		cache, err := workFolder(o.work)
+		if err != nil {
 			return err
 		}
 		err = build(ctx, o, cache)
 		if ctx.Err() != nil {
 			return errors.New("interrupted")
 		}
+		if n := workSize(cache); err == nil && n > 0 {
+			say("downloads for the next map: %s in %s; the folder can be deleted", size(n), cache)
+		}
 		return err
+	}
+	if strings.EqualFold(filepath.Ext(cmd), ".pmtiles") { // e.g. a file that was dropped on the program
+		return run(append([]string{"view"}, args...))
 	}
 	return fmt.Errorf("unknown command '%s'; see ivaldi help", cmd)
 }

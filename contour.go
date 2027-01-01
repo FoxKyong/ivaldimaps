@@ -398,7 +398,7 @@ func makeContours(ctx context.Context, dem *store, step, maxzoom, jobs int, want
 		}
 	}
 	var mu sync.Mutex
-	total := 0
+	total, ready := 0, 0
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(jobs)
 	for _, p := range parents {
@@ -410,6 +410,8 @@ func makeContours(ctx context.Context, dem *store, step, maxzoom, jobs int, want
 			n, err := t.contourTiles(x, y, step, maxzoom, want, out.put)
 			mu.Lock()
 			total += n
+			ready++
+			advance("contours", int64(ready), int64(len(parents)))
 			mu.Unlock()
 			return err
 		})

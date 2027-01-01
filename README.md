@@ -8,8 +8,10 @@ or a Garmin map (`.img`), with up to three parts:
 - **contours** – contour lines, 10 m apart by default,
 - **hiking** – marked hiking routes in the colours of their marks.
 
-The command is `ivaldi`, a single program without any dependencies: no container,
-no GDAL, no Python, no API key.
+Choose the area in a window or on the command line. The program is called `ivaldi`,
+a single file without any dependencies: no container, no GDAL, no Python, no API key.
+
+<img src="docs/images/window.png" width="640" alt="The window: choices on the left, the chosen region on a map on the right">
 
 *In Norse mythology the sons of the dwarf Ivaldi built Skíðblaðnir, a ship that
 could be folded like a cloth and put in a pocket. This does the same with maps.*
@@ -42,7 +44,8 @@ Download the program for your system from
 | `ivaldi-linux-arm64` | Raspberry Pi and other boards, 64-bit system |
 | `ivaldi-linux-arm` | the same, 32-bit system (ARMv7) |
 | `ivaldi-windows-amd64.exe` | Windows |
-| `ivaldi-darwin-arm64`, `ivaldi-darwin-amd64` | macOS on Apple silicon, on Intel |
+| `ivaldi-mac-app-arm64.zip`, `ivaldi-mac-app-amd64.zip` | macOS 13 or newer on Apple silicon, on Intel: an application for a double click |
+| `ivaldi-darwin-arm64`, `ivaldi-darwin-amd64` | the same for the command line |
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
@@ -50,12 +53,40 @@ install -Dm755 ivaldi-linux-amd64 ~/.local/bin/ivaldi
 ```
 
 Tested on Linux, on a PC and on a Raspberry Pi CM5; a user reports that it works on
-a Mac with Apple silicon, where the viewer has not been tried yet. The programs for
-32-bit ARM, Windows and Intel Macs are built from the same source, but nobody has
-tried them yet. The programs are not signed, so Windows and macOS will ask before the
+a Mac with Apple silicon, where the viewer, the window and the application have not been
+tried yet. The Windows program made maps in Wine, but nobody has tried it on Windows
+itself. The programs for 32-bit ARM and Intel Macs are built from the same source and
+not tried at all. The programs are not signed, so Windows and macOS will ask before the
 first start.
 
-## Use
+## Make a map in the window
+
+Start `ivaldi` without a command, or with a double click. The window opens in your
+browser:
+
+1. Choose a region by its name or with a click on the map, or draw a rectangle.
+2. Choose the format, PMTiles or Garmin, and what the map contains. The window tells how
+   large the map will be, and how much has to be loaded for it.
+3. Make the map, and look at it when it is ready.
+
+Maps, downloads and temporary files go to the folder where you started `ivaldi`, with a
+double click to the folder of the program, because that is where you have the space. If
+nothing can be written there, or the program is in a folder for programs only, it is
+`ivaldimaps` in your home folder. The window shows the free space and tells when it will
+not be enough. Both folders, for maps and for downloads, can be changed there and are
+remembered; a button deletes the downloads, see [Working folder](#working-folder). For a
+Garmin device there are two files: the map for the device (`.img`), and the PMTiles map it
+is made from, which can be looked at. The window also shows the same choices as a command.
+
+Like the viewer, the window comes from `ivaldi` itself, and other computers cannot reach
+it. The map behind the choices is loaded from the server of the base map, and only once:
+it is kept in the working folder. `ivaldi` ends when the page is closed; a map that is being
+made is finished first. Tried in Firefox and Chromium on Linux.
+
+`ivaldi gui` opens the window, too, and has the options `--port N` and `--no-browser` of
+[the viewer](#look-at-a-map), and `--work-dir`. Over ssh, `ivaldi` without a command shows the help.
+
+## Use on the command line
 
 ```sh
 ivaldi regions                                        # all names for --region
@@ -77,8 +108,9 @@ ivaldi build --bbox 15.35,50.60,15.95,50.85 -o krkonose.pmtiles
 | `--name TEXT` | name stored in the map, default the file name |
 | `--style NAME` | look of a map for Garmin devices, see [Garmin](#garmin) |
 | `--jobs N` | processor cores to use, default all |
-| `--refresh` | load OpenStreetMap data again instead of using the cache |
+| `--refresh` | load OpenStreetMap data again instead of using those in the working folder |
 | `--force` | replace an existing output file |
+| `--work-dir FOLDER` | where to put downloads and temporary files, see [Working folder](#working-folder) |
 
 `--without` takes one or more of these, for example `--without buildings,service`:
 
@@ -99,13 +131,9 @@ for example in cemeteries, two zooms before the most detailed one and further ou
 detailed view always has all of them.
 
 An internet connection is needed. Only the tiles of the area are loaded from
-the large files on the servers; a broken connection is tried again. OpenStreetMap
-extracts for the hiking routes are kept in the cache folder (on Linux
-`~/.cache/ivaldimaps`, or the folder in `IVALDI_CACHE`) and used again, all of
-Czechia has 0.96 GB. The folder can be deleted at any time. Without
-`--layers ...hiking` no extract is needed.
+the large files on the servers; a broken connection is tried again.
 
-Measured on a virtual PC with 2 cores, OpenStreetMap extracts already in the cache:
+Measured on a virtual PC with 2 cores, OpenStreetMap extracts already loaded:
 
 | Area | Size | Time | Memory |
 |---|---|---|---|
@@ -114,7 +142,21 @@ Measured on a virtual PC with 2 cores, OpenStreetMap extracts already in the cac
 | all of Czechia, `--maxzoom 14` | 669 MB | 82 s | 625 MB |
 | all of Czechia | 1.28 GB | 170 s | |
 
-Free disk space of about four times the size of the map is needed while it is made.
+### Working folder
+
+Downloads and temporary files go to the folder `ivaldi-work` in the folder where you are.
+`--work-dir /mnt/big` puts them into `/mnt/big/ivaldi-work` instead, for example when the
+map is written to a small memory card.
+
+Free disk space of about four times the size of the map is needed while it is made, half of
+it in the working folder and half next to the map. The temporary files are removed at the
+end. The OpenStreetMap extracts for the hiking routes stay for the next map, all of Czechia
+has 0.96 GB; without `--layers ...hiking` none is needed. The folder can be deleted when no
+map is being made.
+
+Before version 1.3 this was one folder for all maps, on Linux `~/.cache/ivaldimaps`. It is
+not used any more and can be deleted. Whoever wants one folder for all maps again sets
+`IVALDI_CACHE` to its path.
 
 ## Look at a map
 

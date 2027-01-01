@@ -30,10 +30,11 @@ func TestViewer(t *testing.T) {
 	if err != nil || info.Name != "test" || info.MaxZoom != 10 || len(info.Layers) != 1 || info.Bounds != [4]float64{15, 50, 16, 51} {
 		t.Fatal(info, err)
 	}
-	h, err := viewer(s, info, "KEY", &audience{afterClose: time.Hour, afterLoss: time.Hour})
+	pages, err := mapPages(s, info, &audience{afterClose: time.Hour, afterLoss: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := guard("KEY", pages)
 	get := func(method, host, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
 		r.Host = host
@@ -87,11 +88,11 @@ func TestViewerEnds(t *testing.T) {
 	}
 	defer f.Close()
 	var gone atomic.Int32
-	h, err := viewer(s, mapInfo{}, "K", &audience{afterClose: 150 * time.Millisecond, afterLoss: time.Hour, gone: func() { gone.Add(1) }})
+	pages, err := mapPages(s, mapInfo{}, &audience{afterClose: 150 * time.Millisecond, afterLoss: time.Hour, gone: func() { gone.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(h)
+	server := httptest.NewServer(guard("K", pages))
 	defer server.Close()
 	open := func() func() {
 		ctx, cancel := context.WithCancel(context.Background())

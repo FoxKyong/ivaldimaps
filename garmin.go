@@ -847,6 +847,7 @@ func convertGarmin(ctx context.Context, o garminOptions) (err error) {
 					}
 				}
 				delete(done, turn)
+				advance("garmin", int64(turn+1), int64(len(blocks)))
 			}
 			return nil
 		})

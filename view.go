@@ -134,6 +134,24 @@ func (s *source) info(file string, length int64) (mapInfo, error) {
 	return m, nil
 }
 
+// openView opens a map to look at it. The caller closes the file.
+func openView(path string) (*source, *os.File, mapInfo, error) {
+	s, f, err := openMap(path)
+	if err != nil {
+		return nil, nil, mapInfo{}, err
+	}
+	var info mapInfo
+	st, err := f.Stat()
+	if err == nil {
+		info, err = s.info(path, st.Size())
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, info, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, f, info, nil
+}
+
 // audience counts the open pages and tells when the last one is gone.
 type audience struct {
 	mu                    sync.Mutex
@@ -177,6 +195,10 @@ func (a *audience) wait() {
 	if time.Since(a.bye) < 5*time.Second {
 		d = a.afterClose
 	}
+	a.waitFor(d)
+}
+
+func (a *audience) waitFor(d time.Duration) {
 	if a.timer != nil {
 		a.timer.Stop()
 	}
@@ -190,23 +212,23 @@ func (a *audience) wait() {
 	})
 }
 
-// viewer answers the requests of the page. Every address starts with a random key, so that neither other users of
-// this computer nor other pages in the browser can read the map.
-func viewer(s *source, info mapInfo, key string, who *audience) (http.Handler, error) {
+// Windows may have other ideas about the types, so they are set here.
+var webTypes = map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+	".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+
+// addPage answers with a page and with the files it needs.
+func addPage(mux *http.ServeMux, page string) error {
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
-	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", types[".html"])
-		http.ServeFileFS(w, r, web, "view.html")
+		w.Header().Set("Content-Type", webTypes[".html"])
+		http.ServeFileFS(w, r, web, page)
 	})
 	mux.HandleFunc("GET /web/{file...}", func(w http.ResponseWriter, r *http.Request) {
 		file := r.PathValue("file")
-		kind, ok := types[path.Ext(file)] // set here, because Windows may have other ideas about the types
+		kind, ok := webTypes[path.Ext(file)]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -214,33 +236,63 @@ func viewer(s *source, info mapInfo, key string, who *audience) (http.Handler, e
 		w.Header().Set("Content-Type", kind)
 		http.ServeFileFS(w, r, web, file)
 	})
-	mux.HandleFunc("GET /map.json", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(info)
+	return nil
+}
+
+func answer(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func tileOf(r *http.Request) (z, x, y int, ok bool) {
+	z, e1 := strconv.Atoi(r.PathValue("z"))
+	x, e2 := strconv.Atoi(r.PathValue("x"))
+	y, e3 := strconv.Atoi(r.PathValue("y"))
+	return z, x, y, errors.Join(e1, e2, e3) == nil && z >= 0 && z <= 26 && x >= 0 && y >= 0 && x < 1<<z && y < 1<<z
+}
+
+func sendTile(w http.ResponseWriter, b []byte, compression uint8) {
+	if len(b) == 0 {
+		w.WriteHeader(http.StatusNoContent) // nothing there
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
+	if compression == compressGzip {
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+	w.Write(b)
+}
+
+// addBye takes the goodbye of a page.
+func addBye(mux *http.ServeMux, who *audience) {
+	mux.HandleFunc("POST /bye", func(w http.ResponseWriter, _ *http.Request) {
+		who.closing()
+		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// mapPages answers the requests of the page that shows one map.
+func mapPages(s *source, info mapInfo, who *audience) (*http.ServeMux, error) {
+	mux := http.NewServeMux()
+	if err := addPage(mux, "view.html"); err != nil {
+		return nil, err
+	}
+	mux.HandleFunc("GET /map.json", func(w http.ResponseWriter, _ *http.Request) { answer(w, info) })
 	mux.HandleFunc("GET /tiles/{z}/{x}/{y}", func(w http.ResponseWriter, r *http.Request) {
-		z, e1 := strconv.Atoi(r.PathValue("z"))
-		x, e2 := strconv.Atoi(r.PathValue("x"))
-		y, e3 := strconv.Atoi(r.PathValue("y"))
-		if errors.Join(e1, e2, e3) != nil || z < 0 || z > 26 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
+		z, x, y, ok := tileOf(r)
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		e, ok := s.find(tileID(z, x, y))
-		if !ok {
-			w.WriteHeader(http.StatusNoContent) // nothing there
-			return
+		var b []byte
+		if e, ok := s.find(tileID(z, x, y)); ok {
+			var err error
+			if b, err = s.read(s.head.DataOffset+e.off, uint64(e.length)); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		}
-		b, err := s.read(s.head.DataOffset+e.off, uint64(e.length))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
-		if s.head.TileComp == compressGzip {
-			w.Header().Set("Content-Encoding", "gzip")
-		}
-		w.Write(b)
+		sendTile(w, b, s.head.TileComp)
 	})
 	mux.HandleFunc("GET /alive", func(w http.ResponseWriter, r *http.Request) {
 		who.enter()
@@ -252,11 +304,14 @@ func viewer(s *source, info mapInfo, key string, who *audience) (http.Handler, e
 		}
 		<-r.Context().Done()
 	})
-	mux.HandleFunc("POST /bye", func(w http.ResponseWriter, _ *http.Request) {
-		who.closing()
-		w.WriteHeader(http.StatusNoContent)
-	})
-	inner := http.StripPrefix("/"+key, mux)
+	addBye(mux, who)
+	return mux, nil
+}
+
+// guard lets only the own pages in. Every address starts with a random key, so that neither other users of
+// this computer nor other pages in the browser can read the map or start something.
+func guard(key string, inner http.Handler) http.Handler {
+	inner = http.StripPrefix("/"+key, inner)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -274,7 +329,7 @@ func viewer(s *source, info mapInfo, key string, who *audience) (http.Handler, e
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
 		inner.ServeHTTP(w, r)
-	}), nil
+	})
 }
 
 // hasScreen: over ssh and without a graphical desktop there is no browser to open.
@@ -288,41 +343,23 @@ func hasScreen() bool {
 	return true
 }
 
-func view(ctx context.Context, o viewOptions) error {
-	s, f, err := openMap(o.in)
+// serve answers the browser on this computer until the context ends. what is the thing that opens there.
+func serve(ctx context.Context, h http.Handler, port int, noBrowser bool, what string) error {
+	ln, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	info, err := s.info(o.in, st.Size())
-	if err != nil {
-		return fmt.Errorf("%s: %w", o.in, err)
-	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(o.port))
-	if err != nil {
-		return err
-	}
-	ctx, end := context.WithCancel(ctx)
-	defer end()
 	key := rand.Text()
-	h, err := viewer(s, info, key, &audience{afterClose: afterClose, afterLoss: afterLoss, gone: end})
-	if err != nil {
-		return err
-	}
-	server := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{Handler: guard(key, h), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(ln) }()
 	defer server.Close()
 
-	port := ln.Addr().(*net.TCPAddr).Port
+	port = ln.Addr().(*net.TCPAddr).Port
 	url := fmt.Sprintf("http://127.0.0.1:%d/%s/", port, key)
-	fmt.Printf("%s, %s, zoom %d to %d\n\n  %s\n\n", o.in, info.Size, info.MinZoom, info.MaxZoom, url)
+	fmt.Printf("  %s\n\n", url)
 	switch {
-	case o.noBrowser:
+	case noBrowser:
 		fmt.Println("Open this address in a browser on this computer.")
 	case !hasScreen():
 		fmt.Printf("Open this address in a browser on this computer. From another one, connect first with\n\n  ssh -L %d:127.0.0.1:%d USER@THIS-COMPUTER\n\nand then open the same address there.\n", port, port)
@@ -330,7 +367,7 @@ func view(ctx context.Context, o viewOptions) error {
 		if err := openBrowser(url); err != nil {
 			fmt.Println("No browser could be started. Open the address yourself.")
 		} else {
-			fmt.Println("The map opens in your browser. If it does not, open the address yourself.")
+			fmt.Printf("%s opens in your browser. If it does not, open the address yourself.\n", what)
 		}
 	}
 	fmt.Println("ivaldi ends when you close the page, or with Ctrl+C.")
@@ -340,4 +377,20 @@ func view(ctx context.Context, o viewOptions) error {
 	case err := <-failed:
 		return err
 	}
+}
+
+func view(ctx context.Context, o viewOptions) error {
+	s, f, info, err := openView(o.in)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	h, err := mapPages(s, info, &audience{afterClose: afterClose, afterLoss: afterLoss, gone: end})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s, %s, zoom %d to %d\n\n", o.in, info.Size, info.MinZoom, info.MaxZoom)
+	return serve(ctx, h, o.port, o.noBrowser, "The map")
 }

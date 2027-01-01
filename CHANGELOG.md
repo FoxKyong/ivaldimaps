@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Maps can be made in a window: start `ivaldi` without a command, or with a double click. It opens in the browser. Choose a region or draw a rectangle, choose what the map contains, see how large it will be, make it and look at it. `ivaldi gui` does the same and has the options `--port` and `--no-browser`.
+- Downloads and temporary files now go to `ivaldi-work` in the folder where `ivaldi` is started, and no longer to the cache folder in your home folder. `--work-dir` chooses another place. The window shows the folder with its size and the free space, tells when the space will not be enough, and can delete the downloads. The old folder (on Linux `~/.cache/ivaldimaps`) can be deleted; `IVALDI_CACHE` still works.
+- For the Mac there is an application in a zip file, too.
+- `ivaldi` without a command showed the help before. It still does over ssh and without a desktop; otherwise use `ivaldi help`.
+
 ## 1.2.0
 
 - `ivaldi view map.pmtiles` shows a map in the browser: only this map, with switches for its parts, and a click shows the data at that place. No internet is needed.
